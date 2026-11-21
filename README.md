@@ -1,4 +1,4 @@
-# AI-Investment Intelligence System 
+# Venture Mind-AI Investment Intelligence System 
 
 AI-powered due diligence for startup pitch decks. The platform extracts verifiable claims from a deck, researches evidence in parallel, verifies each claim, rates source credibility and produces a citation-backed investment memo. It supports analysts. It does not make investment decisions.
 
