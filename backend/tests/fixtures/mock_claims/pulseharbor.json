@@ -1,0 +1,48 @@
+{
+  "document_name": "pulseharbor.pptx",
+  "total_claims": 6,
+  "claims": [
+    {
+      "claim_id": "mock-ph-1",
+      "claim_text": "Management estimates a $310 million annual market among independent specialty clinics.",
+      "category": "market_size",
+      "slide_number": 2,
+      "exact_quote": "$310 million annual market among independent specialty clinics"
+    },
+    {
+      "claim_id": "mock-ph-2",
+      "claim_text": "Patients get appointments 12 days sooner.",
+      "category": "traction",
+      "slide_number": 2,
+      "exact_quote": "patients get appointments 12 days sooner"
+    },
+    {
+      "claim_id": "mock-ph-3",
+      "claim_text": "Revenue was $1,400,000 in 2025.",
+      "category": "financials",
+      "slide_number": 3,
+      "exact_quote": "$1,400,000"
+    },
+    {
+      "claim_id": "mock-ph-4",
+      "claim_text": "PulseHarbor served 27 clinics in 2025.",
+      "category": "traction",
+      "slide_number": 3,
+      "exact_quote": "27"
+    },
+    {
+      "claim_id": "mock-ph-5",
+      "claim_text": "Triage recommendations use 18 intake fields.",
+      "category": "technology",
+      "slide_number": 4,
+      "exact_quote": "18 intake fields"
+    },
+    {
+      "claim_id": "mock-ph-6",
+      "claim_text": "Patient satisfaction rose 22% since launch.",
+      "category": "traction",
+      "slide_number": 5,
+      "exact_quote": "survey sample and dates"
+    }
+  ]
+}

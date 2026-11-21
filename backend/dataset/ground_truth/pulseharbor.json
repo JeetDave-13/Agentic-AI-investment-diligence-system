@@ -1,0 +1,84 @@
+{
+  "document_name": "pulseharbor.pptx",
+  "labeling_note": "Labels represent atomic assertions stated in the fictional deck; they do not assess whether those assertions are true.",
+  "expected_claims": [
+    {
+      "claim_text": "PulseHarbor was founded in 2021.",
+      "category": "other",
+      "exact_quote": "founded in 2021",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Independent clinics say referral follow-up is often delayed.",
+      "category": "traction",
+      "exact_quote": "Independent clinics say referral follow-up is often delayed.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "PulseHarbor routes referrals and appointment reminders for specialty practices.",
+      "category": "technology",
+      "exact_quote": "PulseHarbor routes referrals and appointment reminders for specialty practices.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Management estimates a $310 million annual market among independent specialty clinics.",
+      "category": "market_size",
+      "exact_quote": "$310 million annual market among independent specialty clinics",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Customers report patients get appointments 12 days sooner.",
+      "category": "traction",
+      "exact_quote": "patients get appointments 12 days sooner",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Revenue was $900,000 in 2024.",
+      "category": "financials",
+      "exact_quote": "$900,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "Revenue was $1,400,000 in 2025.",
+      "category": "financials",
+      "exact_quote": "$1,400,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "PulseHarbor served 27 clinics in 2025.",
+      "category": "traction",
+      "exact_quote": "27",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "The triage recommendations use 18 intake fields.",
+      "category": "technology",
+      "exact_quote": "18 intake fields",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Clinics pay $240 per provider each month.",
+      "category": "business_model",
+      "exact_quote": "$240 per provider each month",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Patient satisfaction rose 22% since launch.",
+      "category": "traction",
+      "exact_quote": "Patient satisfaction rose 22% since launch",
+      "slide_number": 5
+    },
+    {
+      "claim_text": "CEO Dr. Nia Patel is a registered nurse and clinic operator.",
+      "category": "team",
+      "exact_quote": "CEO Dr. Nia Patel is a fictional registered nurse and clinic operator.",
+      "slide_number": 5
+    },
+    {
+      "claim_text": "COO Tomas Iver previously managed operations at two care centers.",
+      "category": "team",
+      "exact_quote": "COO Tomas Iver previously managed operations at two fictional care centers.",
+      "slide_number": 5
+    }
+  ]
+}

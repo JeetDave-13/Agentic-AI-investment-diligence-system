@@ -1,0 +1,102 @@
+{
+  "document_name": "korugrow.pdf",
+  "labeling_note": "Labels represent atomic assertions stated in the fictional deck; they do not assess whether those assertions are true.",
+  "expected_claims": [
+    {
+      "claim_text": "KoruGrow was founded in 2022.",
+      "category": "other",
+      "exact_quote": "founded in 2022",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Local grocers discard 18% of leafy greens before sale, according to company interviews.",
+      "category": "other",
+      "exact_quote": "Local grocers discard 18% of leafy greens before sale, according to our customer interviews.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "KoruGrow installs modular hydroponic farms near grocery distribution hubs.",
+      "category": "technology",
+      "exact_quote": "KoruGrow installs modular hydroponic farms near grocery distribution hubs.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Management estimates an annual serviceable market of $640 million across three metro areas.",
+      "category": "market_size",
+      "exact_quote": "annual serviceable market of $640 million across three metro areas",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Management expects the market to grow 14% annually.",
+      "category": "market_size",
+      "exact_quote": "market to grow 14% annually",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "KoruGrow says its farms use 35% less water per kilogram than traditional field production.",
+      "category": "competition",
+      "exact_quote": "farms use 35% less water per kilogram than traditional field production",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Customers pay a recurring produce subscription.",
+      "category": "business_model",
+      "exact_quote": "recurring produce subscription",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "Customers pay a one-time farm installation fee.",
+      "category": "business_model",
+      "exact_quote": "one-time farm installation fee",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "Revenue was $420,000 in fiscal year 2024.",
+      "category": "financials",
+      "exact_quote": "$420,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "Revenue was $860,000 in fiscal year 2025.",
+      "category": "financials",
+      "exact_quote": "$860,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "KoruGrow served 18 grocery locations in 2024.",
+      "category": "traction",
+      "exact_quote": "18",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "KoruGrow served 46 grocery locations in 2025.",
+      "category": "traction",
+      "exact_quote": "46",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "Controllers sample nutrient and temperature sensors every 90 seconds.",
+      "category": "technology",
+      "exact_quote": "sample nutrient and temperature sensors every 90 seconds",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "The farm software is licensed per site.",
+      "category": "business_model",
+      "exact_quote": "licensed per site",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Founder Maya Chen studied agronomy at fictional North Coast Institute.",
+      "category": "team",
+      "exact_quote": "Founder Maya Chen studied agronomy at fictional North Coast Institute.",
+      "slide_number": 5
+    },
+    {
+      "claim_text": "CTO Elias Venn has built two agricultural robotics prototypes.",
+      "category": "team",
+      "exact_quote": "CTO Elias Venn has built two agricultural robotics prototypes.",
+      "slide_number": 5
+    }
+  ]
+}

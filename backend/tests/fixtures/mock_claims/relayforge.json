@@ -1,0 +1,41 @@
+{
+  "document_name": "relayforge.pdf",
+  "total_claims": 5,
+  "claims": [
+    {
+      "claim_id": "mock-rf-1",
+      "claim_text": "Management estimates a $1.8 billion addressable market across three western regions.",
+      "category": "market_size",
+      "slide_number": 2,
+      "exact_quote": "$1.8 billion addressable market across three western regions"
+    },
+    {
+      "claim_id": "mock-rf-2",
+      "claim_text": "Revenue was $1,800,000 in 2025 Q4.",
+      "category": "financials",
+      "slide_number": 3,
+      "exact_quote": "$1,800,000"
+    },
+    {
+      "claim_id": "mock-rf-3",
+      "claim_text": "RelayForge reports 11% lower fuel use per routed mile than manual planning.",
+      "category": "competition",
+      "slide_number": 2,
+      "exact_quote": "11% lower fuel use per routed mile than manual planning"
+    },
+    {
+      "claim_id": "mock-rf-4",
+      "claim_text": "Shipment volume is up 2.4x since adoption.",
+      "category": "traction",
+      "slide_number": 4,
+      "exact_quote": "Shipment volume is up 2.4x since adoption"
+    },
+    {
+      "claim_id": "mock-rf-5",
+      "claim_text": "Founder Ivo Markel spent six years in fictional regional freight operations.",
+      "category": "team",
+      "slide_number": 5,
+      "exact_quote": "Founder Ivo Markel spent six years in fictional regional freight operations."
+    }
+  ]
+}

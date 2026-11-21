@@ -1,0 +1,41 @@
+{
+  "document_name": "cedarstack.pdf",
+  "total_claims": 5,
+  "claims": [
+    {
+      "claim_id": "mock-cs-1",
+      "claim_text": "Management estimates a $1.2 billion annual market across English-language secondary schools.",
+      "category": "market_size",
+      "slide_number": 2,
+      "exact_quote": "$1.2 billion annual market across English-language secondary schools"
+    },
+    {
+      "claim_id": "mock-cs-2",
+      "claim_text": "Participating classes complete 23% more practice than before adoption.",
+      "category": "traction",
+      "slide_number": 2,
+      "exact_quote": "participating classes complete 23% more practice than before adoption"
+    },
+    {
+      "claim_id": "mock-cs-3",
+      "claim_text": "Revenue was $780,000 in school year 2024-25.",
+      "category": "financials",
+      "slide_number": 3,
+      "exact_quote": "$780,000"
+    },
+    {
+      "claim_id": "mock-cs-4",
+      "claim_text": "Teachers spend 41% less time preparing practice sets.",
+      "category": "technology",
+      "slide_number": 4,
+      "exact_quote": "Teachers spend 41% less time preparing practice sets"
+    },
+    {
+      "claim_id": "mock-cs-5",
+      "claim_text": "Founder Priya Noll taught mathematics at two fictional secondary schools.",
+      "category": "team",
+      "slide_number": 1,
+      "exact_quote": "Founder Priya Noll taught mathematics at two fictional secondary schools."
+    }
+  ]
+}

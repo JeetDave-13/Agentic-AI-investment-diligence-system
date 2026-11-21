@@ -1,0 +1,84 @@
+{
+  "document_name": "lumenledger.pptx",
+  "labeling_note": "Labels represent atomic assertions stated in the fictional deck; they do not assess whether those assertions are true.",
+  "expected_claims": [
+    {
+      "claim_text": "LumenLedger was founded in 2020.",
+      "category": "other",
+      "exact_quote": "founded in 2020",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Small firms often reconcile purchases across several spreadsheets.",
+      "category": "other",
+      "exact_quote": "Small firms often reconcile purchases across several spreadsheets.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "LumenLedger imports transactions and creates cash-flow summaries.",
+      "category": "technology",
+      "exact_quote": "LumenLedger imports transactions and creates cash-flow summaries.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Management estimates a $480 million annual market among small businesses in four countries.",
+      "category": "market_size",
+      "exact_quote": "$480 million annual market among small businesses in four countries",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Users say the product saves 6.5 hours each month.",
+      "category": "traction",
+      "exact_quote": "saves 6.5 hours each month",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Revenue was $280,000 in 2023.",
+      "category": "financials",
+      "exact_quote": "$280,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "Revenue was $670,000 in 2024.",
+      "category": "financials",
+      "exact_quote": "$670,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "LumenLedger had 1,200 paid accounts in 2024.",
+      "category": "traction",
+      "exact_quote": "1,200",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "The rules engine reconciles 96% of imported receipts automatically.",
+      "category": "technology",
+      "exact_quote": "reconciles 96% of imported receipts automatically",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "The monthly plan costs $39 plus transaction fees.",
+      "category": "business_model",
+      "exact_quote": "$39 plus transaction fees",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Net revenue retention is reported at 118%.",
+      "category": "financials",
+      "exact_quote": "Net revenue retention is reported at 118%",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "CEO Alia Sen previously ran finance at two fictional neighborhood retailers.",
+      "category": "team",
+      "exact_quote": "CEO Alia Sen previously ran finance at two fictional neighborhood retailers.",
+      "slide_number": 5
+    },
+    {
+      "claim_text": "Technical co-founder Remy Vale built the initial transaction matching engine.",
+      "category": "team",
+      "exact_quote": "Technical co-founder Remy Vale built the initial transaction matching engine.",
+      "slide_number": 5
+    }
+  ]
+}

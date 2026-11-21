@@ -1,0 +1,48 @@
+{
+  "document_name": "korugrow.pdf",
+  "total_claims": 6,
+  "claims": [
+    {
+      "claim_id": "mock-kg-1",
+      "claim_text": "KoruGrow installs modular hydroponic farms near grocery distribution hubs.",
+      "category": "technology",
+      "slide_number": 1,
+      "exact_quote": "KoruGrow installs modular hydroponic farms near grocery distribution hubs."
+    },
+    {
+      "claim_id": "mock-kg-2",
+      "claim_text": "The annual serviceable market across three metro areas is estimated at $640 million.",
+      "category": "market_size",
+      "slide_number": 2,
+      "exact_quote": "annual serviceable market of $640 million across three metro areas"
+    },
+    {
+      "claim_id": "mock-kg-3",
+      "claim_text": "Revenue was $860,000 in fiscal year 2025.",
+      "category": "financials",
+      "slide_number": 3,
+      "exact_quote": "$860,000"
+    },
+    {
+      "claim_id": "mock-kg-4",
+      "claim_text": "KoruGrow says its farms use 35% less water per kilogram than traditional field production.",
+      "category": "technology",
+      "slide_number": 2,
+      "exact_quote": "farms use 35% less water per kilogram than traditional field production"
+    },
+    {
+      "claim_id": "mock-kg-5",
+      "claim_text": "Founder Maya Chen studied agronomy at fictional North Coast Institute.",
+      "category": "team",
+      "slide_number": 5,
+      "exact_quote": "Founder Maya Chen studied agronomy at fictional North Coast Institute."
+    },
+    {
+      "claim_id": "mock-kg-6",
+      "claim_text": "KoruGrow is profitable.",
+      "category": "financials",
+      "slide_number": 5,
+      "exact_quote": "KoruGrow is the only truly frictionless farm for tomorrow."
+    }
+  ]
+}

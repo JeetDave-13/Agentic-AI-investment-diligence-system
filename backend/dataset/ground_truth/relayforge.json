@@ -1,0 +1,90 @@
+{
+  "document_name": "relayforge.pdf",
+  "labeling_note": "Labels represent atomic assertions stated in the fictional deck; they do not assess whether those assertions are true.",
+  "expected_claims": [
+    {
+      "claim_text": "RelayForge was founded in 2020.",
+      "category": "other",
+      "exact_quote": "founded in 2020",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Regional carriers report empty return trips and unpredictable fuel costs.",
+      "category": "other",
+      "exact_quote": "Regional carriers report empty return trips and unpredictable fuel costs.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "RelayForge combines dispatch planning with live vehicle routing.",
+      "category": "technology",
+      "exact_quote": "RelayForge combines dispatch planning with live vehicle routing.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Management estimates a $1.8 billion addressable market across three western regions.",
+      "category": "market_size",
+      "exact_quote": "$1.8 billion addressable market across three western regions",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "The market is projected to grow 9% annually.",
+      "category": "market_size",
+      "exact_quote": "grow 9% annually",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "RelayForge reports 11% lower fuel use per routed mile than manual planning.",
+      "category": "competition",
+      "exact_quote": "11% lower fuel use per routed mile than manual planning",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Revenue was $1,100,000 in 2024 Q4.",
+      "category": "financials",
+      "exact_quote": "$1,100,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "Revenue was $1,800,000 in 2025 Q4.",
+      "category": "financials",
+      "exact_quote": "$1,800,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "RelayForge had 32 carrier customers in 2025 Q4.",
+      "category": "traction",
+      "exact_quote": "32",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "The routing engine recalculates a route every five minutes when new traffic data arrives.",
+      "category": "technology",
+      "exact_quote": "recalculates a route every five minutes when new traffic data arrives",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Carriers pay a monthly subscription per active vehicle.",
+      "category": "business_model",
+      "exact_quote": "monthly subscription per active vehicle",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Shipment volume is up 2.4x since adoption.",
+      "category": "traction",
+      "exact_quote": "Shipment volume is up 2.4x since adoption",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Founder Ivo Markel spent six years in fictional regional freight operations.",
+      "category": "team",
+      "exact_quote": "Founder Ivo Markel spent six years in fictional regional freight operations.",
+      "slide_number": 5
+    },
+    {
+      "claim_text": "Engineering lead Sana Quill built dispatch tools for three fictional carrier cooperatives.",
+      "category": "team",
+      "exact_quote": "Engineering lead Sana Quill built dispatch tools for three fictional carrier cooperatives.",
+      "slide_number": 5
+    }
+  ]
+}

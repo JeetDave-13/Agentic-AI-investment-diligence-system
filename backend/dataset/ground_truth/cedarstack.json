@@ -1,0 +1,90 @@
+{
+  "document_name": "cedarstack.pdf",
+  "labeling_note": "Labels represent atomic assertions stated in the fictional deck; they do not assess whether those assertions are true.",
+  "expected_claims": [
+    {
+      "claim_text": "CedarStack was founded in 2023.",
+      "category": "other",
+      "exact_quote": "founded in 2023",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Teachers report that assigning extra practice can take hours each week.",
+      "category": "other",
+      "exact_quote": "Teachers report that assigning extra practice can take hours each week.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "CedarStack creates standards-aligned practice sets for secondary-school classes.",
+      "category": "technology",
+      "exact_quote": "CedarStack creates standards-aligned practice sets for secondary-school classes.",
+      "slide_number": 1
+    },
+    {
+      "claim_text": "Management estimates a $1.2 billion annual market across English-language secondary schools.",
+      "category": "market_size",
+      "exact_quote": "$1.2 billion annual market across English-language secondary schools",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Participating classes complete 23% more practice than before adoption.",
+      "category": "traction",
+      "exact_quote": "participating classes complete 23% more practice than before adoption",
+      "slide_number": 2
+    },
+    {
+      "claim_text": "Revenue was $360,000 in school year 2023-24.",
+      "category": "financials",
+      "exact_quote": "$360,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "Revenue was $780,000 in school year 2024-25.",
+      "category": "financials",
+      "exact_quote": "$780,000",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "CedarStack served 31 schools in school year 2024-25.",
+      "category": "traction",
+      "exact_quote": "31",
+      "slide_number": 3
+    },
+    {
+      "claim_text": "The practice engine schedules review questions using student answer history.",
+      "category": "technology",
+      "exact_quote": "schedules review questions using student answer history",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "School subscriptions are priced by active learner.",
+      "category": "business_model",
+      "exact_quote": "priced by active learner",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Teachers spend 41% less time preparing practice sets, according to an internal survey.",
+      "category": "traction",
+      "exact_quote": "Teachers spend 41% less time preparing practice sets",
+      "slide_number": 4
+    },
+    {
+      "claim_text": "Founder Priya Noll taught mathematics at two fictional secondary schools.",
+      "category": "team",
+      "exact_quote": "Founder Priya Noll taught mathematics at two fictional secondary schools.",
+      "slide_number": 5
+    },
+    {
+      "claim_text": "Product lead Owen Kade designed curriculum tools for a fictional district.",
+      "category": "team",
+      "exact_quote": "Product lead Owen Kade designed curriculum tools for a fictional district.",
+      "slide_number": 5
+    },
+    {
+      "claim_text": "CedarStack says students improve by 2.1 grade levels.",
+      "category": "traction",
+      "exact_quote": "students improve by 2.1 grade levels",
+      "slide_number": 5
+    }
+  ]
+}

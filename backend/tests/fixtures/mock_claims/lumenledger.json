@@ -1,0 +1,41 @@
+{
+  "document_name": "lumenledger.pptx",
+  "total_claims": 5,
+  "claims": [
+    {
+      "claim_id": "mock-ll-1",
+      "claim_text": "Management estimates a $480 million annual market among small businesses in four countries.",
+      "category": "market_size",
+      "slide_number": 2,
+      "exact_quote": "$480 million annual market among small businesses in four countries"
+    },
+    {
+      "claim_id": "mock-ll-2",
+      "claim_text": "Revenue was $670,000 in 2024.",
+      "category": "financials",
+      "slide_number": 3,
+      "exact_quote": "$670,000"
+    },
+    {
+      "claim_id": "mock-ll-3",
+      "claim_text": "The monthly plan costs $39 plus transaction fees.",
+      "category": "business_model",
+      "slide_number": 4,
+      "exact_quote": "$39 plus transaction fees"
+    },
+    {
+      "claim_id": "mock-ll-4",
+      "claim_text": "Net revenue retention is reported at 118%.",
+      "category": "traction",
+      "slide_number": 4,
+      "exact_quote": "Net revenue retention is reported at 118%"
+    },
+    {
+      "claim_id": "mock-ll-5",
+      "claim_text": "CEO Alia Sen previously ran finance at two fictional neighborhood retailers.",
+      "category": "team",
+      "slide_number": 5,
+      "exact_quote": "CEO Alia Sen previously ran finance at two fictional neighborhood retailers."
+    }
+  ]
+}

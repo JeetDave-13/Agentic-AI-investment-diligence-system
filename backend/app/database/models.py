@@ -1,0 +1,81 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class AnalysisRun(Base):
+    """One uploaded pitch deck and its analysis run."""
+
+    __tablename__ = "analyses"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    # Single-analyst MVP. Kept so multi-user support can be added later.
+    user_id: Mapped[str] = mapped_column(String(36), default="local", index=True)
+    company_name: Mapped[str] = mapped_column(String(200))
+    context: Mapped[str | None] = mapped_column(Text, nullable=True)
+    filename: Mapped[str] = mapped_column(String(300))
+    stored_path: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    claim_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    documents: Mapped[list["PitchDocument"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class PitchDocument(Base):
+    """A pitch deck uploaded as part of an analysis run."""
+
+    __tablename__ = "pitch_documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    filename: Mapped[str] = mapped_column(String(300))
+    file_path: Mapped[str] = mapped_column(String(500))
+    analysis_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        index=True,
+    )
+    analysis: Mapped["AnalysisRun"] = relationship(back_populates="documents")
+
+
+class ClaimRecord(Base):
+    """A validated claim extracted during an analysis."""
+
+    __tablename__ = "analysis_claims"
+    __table_args__ = (
+        UniqueConstraint("analysis_id", "claim_id", name="uq_analysis_claim_id"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    analysis_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        index=True,
+    )
+    claim_id: Mapped[str] = mapped_column(String(100))
+    claim_text: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(40))
+    slide_number: Mapped[int] = mapped_column(Integer)
+    exact_quote: Mapped[str] = mapped_column(Text)
+    context: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# Existing API and tests can use this shorter name; it is the same SQLAlchemy model.
+Analysis = AnalysisRun
