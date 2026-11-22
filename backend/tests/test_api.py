@@ -10,6 +10,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
+from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
 import pymupdf  # noqa: E402
 from pptx import Presentation  # noqa: E402
@@ -18,6 +19,8 @@ from pptx.util import Inches  # noqa: E402
 from app.database import connection  # noqa: E402
 from app.database.models import (  # noqa: E402
     Base,
+    AnalysisRun,
+    ClaimRecord,
     ResearchFindingRecord,
     ResearchSourceRecord,
     ResearchTaskRecord,
@@ -154,6 +157,174 @@ def test_pipeline_api_uses_test_fake_provider(tmp_path, monkeypatch):
         research = client.get(f"/research/{analysis_id}").json()
         assert research["status"] == "partial"
         assert research["counts"]["not_researchable"] == 1
+
+
+def test_end_to_end_pipeline_persists_research_evidence_and_done(tmp_path, monkeypatch):
+    from app.graph import nodes
+    from app.graph import workflow
+    from app.agents.claims_analyst import ClaimsAnalystAgent
+    from app.services.research_runner import ResearchCoordinator
+    from app.tools.research_provider import ResearchProvider
+    from app.schemas.research import (
+        ResearchProviderResult,
+        ResearchFindingBatch,
+    )
+
+    class PipelineResearchProvider(ResearchProvider):
+        name = "pipeline_mock"
+        configured = True
+
+        async def search(self, query, max_results):
+            del query
+            return [
+                ResearchProviderResult(
+                    title="Northstar customer report",
+                    url="https://northstar.example/report",
+                    content="Northstar serves 120 clinics.",
+                    source_type="company_website",
+                    publication_date="2025-01-01",
+                    retrieved_at="2025-01-02T00:00:00Z",
+                )
+            ][:max_results]
+
+        async def fetch(self, url):
+            return ResearchProviderResult(
+                title="Northstar customer report",
+                url=url,
+                content="Northstar serves 120 clinics.",
+                source_type="company_website",
+                publication_date="2025-01-01",
+                retrieved_at="2025-01-02T00:00:00Z",
+            )
+
+    class PipelineModelRouter:
+        async def complete_json(self, system, prompt, Schema):
+            del system, prompt
+            assert Schema is ResearchFindingBatch
+            return ResearchFindingBatch(
+                findings=[
+                    {
+                        "finding_summary": "The report confirms 120 clinics.",
+                        "evidence_text": "Northstar serves 120 clinics.",
+                        "stance": "supports",
+                        "stance_rationale": "The clinic count is stated directly.",
+                        "source_url": "https://northstar.example/report",
+                        "relevance": 0.95,
+                    }
+                ]
+            )
+
+    async def mock_extract_claims(state):
+        from app.graph.events import create_progress_event
+        claim = ExtractedClaim(
+            claim_id="northstar-traction",
+            claim_text="Northstar serves 120 clinics.",
+            category="traction",
+            slide_number=1,
+            exact_quote="Northstar serves 120 clinics.",
+        )
+        claims = ClaimsExtractionResult(
+            document_name="northstar.pdf",
+            total_claims=1,
+            claims=[claim],
+        )
+        event = create_progress_event(
+            analysis_id=state["analysis_id"],
+            event="claims_extraction_completed",
+            status="completed",
+            message="Extracted 1 claims.",
+            sequence=len(state.get("progress_events", [])) + 1,
+        )
+        return {
+            "claims": claims,
+            "current_step": "extract_claims",
+            "status": "running",
+            "progress_events": [*state.get("progress_events", []), event],
+        }
+
+    monkeypatch.setattr(nodes, "extract_claims", mock_extract_claims)
+    monkeypatch.setattr(workflow, "extract_claims", mock_extract_claims)
+
+    with _client(tmp_path, monkeypatch) as client:
+        provider = PipelineResearchProvider()
+        research_router = PipelineModelRouter()
+        settings = Settings(
+            research_provider_order=["pipeline_mock"],
+            research_cache_enabled=False,
+            research_max_concurrency=1,
+            research_max_tasks_per_analysis=10,
+            research_max_analysis_time_seconds=10,
+            research_task_timeout_seconds=5,
+            research_max_queries_per_task=2,
+            research_max_fetches_per_task=2,
+            research_max_model_calls_per_task=1,
+            research_max_results_per_query=2,
+        )
+
+        def coordinator_factory():
+            from app.database import connection
+            return ResearchCoordinator(
+                settings=settings,
+                providers={"pipeline_mock": provider},
+                model_router=research_router,
+                session_factory=connection.AsyncSessionLocal,
+            )
+
+        monkeypatch.setattr(nodes, "_create_research_coordinator", coordinator_factory)
+        upload = client.post(
+            "/analysis",
+            files={"file": ("northstar.pdf", _pdf_bytes(), "application/pdf")},
+        )
+        analysis_id = upload.json()["analysis_id"]
+
+        import time
+        for _ in range(100):
+            claims_response = client.get(f"/claims/{analysis_id}")
+            tasks_response = client.get(f"/research/{analysis_id}/tasks")
+            if claims_response.status_code == 200 and claims_response.json()["status"] == "completed":
+                if tasks_response.status_code == 200 and tasks_response.json():
+                    break
+            if tasks_response.status_code == 200 and tasks_response.json():
+                break
+            time.sleep(0.05)
+
+        async def read_records():
+            async with connection.AsyncSessionLocal() as session:
+                tasks = list(await session.scalars(
+                    select(ResearchTaskRecord).where(
+                        ResearchTaskRecord.analysis_id == analysis_id
+                    )
+                ))
+                sources = list(await session.scalars(
+                    select(ResearchSourceRecord).where(
+                        ResearchSourceRecord.normalized_url
+                        == "https://northstar.example/report"
+                    )
+                ))
+                findings = list(await session.scalars(
+                    select(ResearchFindingRecord).where(
+                        ResearchFindingRecord.analysis_id == analysis_id
+                    )
+                ))
+                return tasks, sources, findings
+
+        tasks, sources, findings = asyncio.run(read_records())
+        assert len(tasks) == 1
+        assert tasks[0].claim_id == "northstar-traction"
+        assert tasks[0].status == "evidence_found"
+        assert len(sources) == 1
+        assert len(findings) == 1
+        assert findings[0].claim_id == "northstar-traction"
+
+        evidence = client.get(
+            f"/research/{analysis_id}/claims/northstar-traction/evidence"
+        )
+        finding_results = client.get(f"/research/{analysis_id}/findings")
+        assert evidence.status_code == 200
+        assert evidence.json()[0]["source_url"] == "https://northstar.example/report"
+        assert finding_results.status_code == 200
+        assert finding_results.json()[0]["claim_id"] == "northstar-traction"
+        assert "event: done" in client.get(f"/events/{analysis_id}").text
 
 
 def _pdf_bytes():
@@ -523,6 +694,120 @@ def test_rerun_rejects_non_failed_analyses(tmp_path, monkeypatch):
             f"/api/analyses/{upload.json()['id']}/rerun"
         )
         assert response.status_code == 409
+
+
+def test_research_rerun_requires_claims(tmp_path, monkeypatch):
+    with _client(tmp_path, monkeypatch) as client:
+        async def create_empty_analysis():
+            async with connection.AsyncSessionLocal.begin() as session:
+                session.add(
+                    AnalysisRun(
+                        id="empty-research",
+                        company_name="Empty",
+                        filename="empty.pdf",
+                        stored_path="empty.pdf",
+                        status="completed",
+                    )
+                )
+        asyncio.run(create_empty_analysis())
+        response = client.post("/api/analyses/empty-research/research")
+        assert response.status_code == 422
+
+
+def test_research_rerun_replaces_tasks_and_findings(tmp_path, monkeypatch):
+    from app.api import analyses as analyses_api
+
+    async def mock_research_rerun(analysis_id):
+        del analysis_id
+
+    with _client(tmp_path, monkeypatch) as client:
+        async def seed_analysis():
+            async with connection.AsyncSessionLocal.begin() as session:
+                analysis = AnalysisRun(
+                    id="research-rerun",
+                    company_name="Northstar",
+                    filename="northstar.pdf",
+                    stored_path="northstar.pdf",
+                    status="completed",
+                )
+                claim = ClaimRecord(
+                    analysis_id=analysis.id,
+                    claim_id="claim-1",
+                    claim_text="Northstar serves 120 clinics.",
+                    category="traction",
+                    slide_number=1,
+                    exact_quote="Northstar serves 120 clinics.",
+                )
+                task = ResearchTaskRecord(
+                    id="old-task",
+                    analysis_id=analysis.id,
+                    claim_id="claim-1",
+                    agent="traction",
+                    status="evidence_found",
+                    entity="Northstar",
+                    claim_type="factual",
+                    dedupe_key="old-dedupe",
+                )
+                session.add_all([analysis, claim, task])
+                await session.flush()
+                source = ResearchSourceRecord(
+                    id="old-source",
+                    normalized_url="https://example.com/old",
+                    url="https://example.com/old",
+                    title="Old source",
+                    source_type="news",
+                    retrieved_at=datetime(2025, 1, 1, tzinfo=timezone.utc),
+                    content_hash="old",
+                    credibility="medium",
+                    credibility_reason="Old evidence.",
+                    content="Old evidence.",
+                )
+                session.add(source)
+                await session.flush()
+                session.add(
+                    ResearchFindingRecord(
+                        finding_id="old-finding",
+                        analysis_id=analysis.id,
+                        claim_id="claim-1",
+                        task_id="old-task",
+                        source_id="old-source",
+                        agent_name="traction",
+                        finding_summary="Old finding",
+                        evidence_text="Old evidence.",
+                        stance="neutral",
+                        stance_rationale="Old",
+                        source_title="Old source",
+                        source_url="https://example.com/old",
+                        source_type="news",
+                        retrieved_at=datetime(2025, 1, 1, tzinfo=timezone.utc),
+                        relevance=0.8,
+                        credibility="medium",
+                        credibility_reason="Old evidence.",
+                        research_status="evidence_found",
+                    )
+                )
+
+        asyncio.run(seed_analysis())
+        monkeypatch.setattr(
+            analyses_api,
+            "execute_research_rerun",
+            mock_research_rerun,
+        )
+        response = client.post("/api/analyses/research-rerun/research")
+        assert response.status_code == 202
+
+        async def count_records():
+            async with connection.AsyncSessionLocal() as session:
+                task_count = await session.scalar(
+                    select(func.count()).select_from(ResearchTaskRecord)
+                )
+                finding_count = await session.scalar(
+                    select(func.count()).select_from(ResearchFindingRecord)
+                )
+                return task_count, finding_count
+
+        assert asyncio.run(count_records()) == (0, 0)
+        assert client.post("/api/analyses/research-rerun/research").status_code == 409
 
 
 def test_research_task_finding_and_evidence_endpoints(tmp_path, monkeypatch):

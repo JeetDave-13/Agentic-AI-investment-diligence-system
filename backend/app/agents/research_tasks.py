@@ -7,13 +7,16 @@ from app.schemas.claims import ExtractedClaim
 from app.schemas.research import ClaimType, ResearchTaskInput
 
 _CATEGORY_TO_AGENT = {
+    "market": "market",
     "market_size": "market",
-    "business_model": "market",
+    "financial": "financial",
     "financials": "financial",
     "traction": "traction",
     "technology": "product",
+    "product": "product",
     "competition": "competition",
     "team": "team",
+    "business_model": "financial",
 }
 _METRICS = {
     "market": "market size or growth",
@@ -72,7 +75,10 @@ def build_research_task(
     instructions = (
         _SPECIALIST_INSTRUCTIONS[agent]
         if agent
-        else "This claim category is not supported by a specialist research agent."
+        else (
+            f"No supported research specialist exists for claim category "
+            f"{claim.category!r}; this claim was stored as not_researchable."
+        )
     )
     return ResearchTaskInput(
         task_id=str(uuid.uuid5(uuid.NAMESPACE_URL, digest)),

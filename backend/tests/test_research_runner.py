@@ -1,6 +1,7 @@
 import asyncio
 import uuid
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -156,6 +157,66 @@ def test_research_category_routing_and_forward_looking_metadata():
     assert task.claim_type == "forward_looking"
     assert task.value == "$10 million"
     assert task.time_period == "by 2030"
+
+
+@pytest.mark.parametrize(
+    ("category", "expected_agent"),
+    [
+        ("market", "market"),
+        ("financial", "financial"),
+        ("traction", "traction"),
+        ("technology", "product"),
+        ("competition", "competition"),
+        ("team", "team"),
+        ("business_model", "financial"),
+    ],
+)
+def test_all_research_categories_route_to_specialists(category, expected_agent):
+    task = build_research_task(
+        "analysis-routing",
+        "Acme",
+        _claim(category, f"Acme has a verifiable {category} claim."),
+    )
+    assert task.agent == expected_agent
+
+
+def test_unknown_category_is_stored_not_silently_dropped():
+    claim = ExtractedClaim.model_construct(
+        claim_id="claim-1",
+        claim_text="Acme has an unsupported claim.",
+        category="unknown_category",
+        slide_number=2,
+        exact_quote="Acme has an unsupported claim.",
+    )
+    engine, session_factory, analysis_id = asyncio.run(
+        _create_session_factory(claim)
+    )
+    coordinator = ResearchCoordinator(
+        settings=_settings(),
+        providers={"mock_research": MockResearchProvider()},
+        model_router=MockResearchModelRouter(),
+        session_factory=session_factory,
+    )
+    asyncio.run(
+        coordinator.run(
+            analysis_id,
+            ClaimsExtractionResult(
+                document_name="acme.pdf",
+                total_claims=1,
+                claims=[claim],
+            ),
+        )
+    )
+
+    async def read_task():
+        async with session_factory() as session:
+            return await session.scalar(select(ResearchTaskRecord))
+
+    task = asyncio.run(read_task())
+    assert task.status == "not_researchable"
+    assert task.agent == "not_researchable"
+    assert "unknown_category" in task.error_message
+    asyncio.run(engine.dispose())
 
 
 def test_researcher_persists_only_source_grounded_findings():
@@ -357,3 +418,51 @@ def test_research_tasks_run_concurrently_within_configured_limit():
 
 async def _record_event(events, event):
     events.append(event)
+
+
+@pytest.mark.live
+@pytest.mark.skipif(
+    __import__("os").environ.get("LIVE_RESEARCH") != "1",
+    reason="Live research smoke test is opt-in; set LIVE_RESEARCH=1",
+)
+def test_live_research_providers_smoke():
+    """Opt-in smoke test. This test is skipped unless LIVE_RESEARCH=1."""
+    from app.tools.providers import build_research_providers
+
+    settings = _settings(
+        research_provider_order=["duckduckgo", "wikipedia", "sec_edgar", "tavily"],
+        research_cache_enabled=False,
+        research_task_timeout_seconds=20,
+    )
+    providers = build_research_providers(settings)
+    real_calls = []
+    findings = []
+
+    async def run_live_searches():
+        for name in ("duckduckgo", "wikipedia", "sec_edgar", "tavily"):
+            provider = providers[name]
+            if not provider.configured:
+                continue
+            real_calls.append(name)
+            try:
+                results = await provider.search("Microsoft revenue 2025", 3)
+            except Exception:
+                continue
+            for result in results:
+                if result.url and result.content:
+                    findings.append(result)
+                    break
+            if findings:
+                break
+
+    asyncio.run(run_live_searches())
+    assert real_calls, "No live research provider was configured"
+    assert findings, f"Configured providers made no usable finding: {real_calls}"
+    assert findings[0].url.startswith(("http://", "https://"))
+    print(
+        "LIVE_RESEARCH_FINDING",
+        real_calls,
+        findings[0].url,
+        findings[0].title,
+        findings[0].content[:300],
+    )

@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +23,7 @@ from app.database.models import (
     ResearchTaskRecord,
 )
 from app.schemas.common import AnalysisAccepted, AnalysisOut
-from app.services.analysis_runner import execute_analysis
+from app.services.analysis_runner import execute_analysis, execute_research_rerun
 from app.services.event_broker import event_broker
 
 logger = logging.getLogger(__name__)
@@ -107,6 +107,66 @@ async def rerun_analysis(
     await session.commit()
     await event_broker.clear(analysis_id)
     background_tasks.add_task(execute_analysis, analysis_id, str(document_path))
+    return AnalysisAccepted(analysis_id=analysis_id, status="queued")
+
+
+@router.post("/{analysis_id}/research", response_model=AnalysisAccepted, status_code=202)
+async def rerun_research(
+    analysis_id: str,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+) -> AnalysisAccepted:
+    analysis = await session.get(AnalysisRun, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    if analysis.status == "running" or analysis.status == "queued":
+        raise HTTPException(status_code=409, detail="Research is already running.")
+
+    running_task = await session.scalar(
+        select(ResearchTaskRecord.id).where(
+            ResearchTaskRecord.analysis_id == analysis_id,
+            ResearchTaskRecord.status.in_(("queued", "running")),
+        )
+    )
+    if running_task is not None:
+        raise HTTPException(status_code=409, detail="Research is already running.")
+
+    claim_count = await session.scalar(
+        select(func.count()).select_from(ClaimRecord).where(
+            ClaimRecord.analysis_id == analysis_id
+        )
+    )
+    if not claim_count:
+        raise HTTPException(status_code=422, detail="No claims are available for research.")
+
+    transition = await session.execute(
+        update(AnalysisRun)
+        .where(
+            AnalysisRun.id == analysis_id,
+            AnalysisRun.status.notin_(("running", "queued")),
+        )
+        .values(status="running")
+    )
+    if transition.rowcount != 1:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="Research is already running.")
+
+    await session.execute(
+        delete(ResearchFindingRecord).where(
+            ResearchFindingRecord.analysis_id == analysis_id
+        )
+    )
+    await session.execute(
+        delete(ResearchTaskRecord).where(
+            ResearchTaskRecord.analysis_id == analysis_id
+        )
+    )
+    await session.execute(
+        delete(AnalysisEvent).where(AnalysisEvent.analysis_id == analysis_id)
+    )
+    await session.commit()
+    await event_broker.clear(analysis_id)
+    background_tasks.add_task(execute_research_rerun, analysis_id)
     return AnalysisAccepted(analysis_id=analysis_id, status="queued")
 
 

@@ -367,6 +367,8 @@ class ResearchCoordinator:
                 row.status = initial_statuses[task.task_id]
                 if row.status != "queued":
                     row.finished_at = datetime.now(timezone.utc)
+                if row.status == "not_researchable":
+                    row.error_message = task.research_instructions
 
     async def _set_running(self, task_id: str) -> None:
         async with self.session_factory.begin() as session:

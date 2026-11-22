@@ -12,6 +12,8 @@ from app.database.models import (
 from app.graph.events import ProgressEvent, create_progress_event
 from app.graph.workflow import run_analysis
 from app.services.event_broker import event_broker
+from app.schemas.claims import ClaimsExtractionResult, ExtractedClaim
+from app.services.research_runner import ResearchCoordinator
 
 logger = logging.getLogger(__name__)
 _TERMINAL_EVENTS = {"done", "analysis_failed"}
@@ -152,3 +154,79 @@ async def execute_analysis(analysis_id: str, document_path: str) -> None:
 
     if terminal_event is not None:
         await event_broker.publish(terminal_event)
+
+
+async def execute_research_rerun(analysis_id: str) -> None:
+    """Rerun only research for an existing set of persisted claims."""
+    async with connection.AsyncSessionLocal() as session:
+        analysis = await session.get(AnalysisRun, analysis_id)
+        if analysis is None:
+            return
+        claim_rows = list(
+            await session.scalars(
+                select(ClaimRecord)
+                .where(ClaimRecord.analysis_id == analysis_id)
+                .order_by(ClaimRecord.claim_id)
+            )
+        )
+
+    claims = ClaimsExtractionResult(
+        document_name=analysis.filename,
+        total_claims=len(claim_rows),
+        claims=[
+            ExtractedClaim.model_construct(
+                claim_id=row.claim_id,
+                claim_text=row.claim_text,
+                category=row.category,
+                slide_number=row.slide_number,
+                exact_quote=row.exact_quote,
+                context=row.context,
+            )
+            for row in claim_rows
+        ],
+    )
+    last_sequence = 0
+
+    async def publish_progress(event: ProgressEvent) -> None:
+        nonlocal last_sequence
+        last_sequence = max(last_sequence, event.sequence)
+        async with connection.AsyncSessionLocal.begin() as session:
+            session.add(_event_record(event))
+        await event_broker.publish(event)
+
+    try:
+        await ResearchCoordinator().run(
+            analysis_id,
+            claims,
+            event_callback=publish_progress,
+        )
+        async with connection.AsyncSessionLocal.begin() as session:
+            analysis = await session.get(AnalysisRun, analysis_id)
+            if analysis is not None:
+                analysis.status = "completed"
+
+        done = create_progress_event(
+            analysis_id=analysis_id,
+            event="done",
+            status="completed",
+            message="Research rerun completed.",
+            sequence=last_sequence + 1,
+        )
+        async with connection.AsyncSessionLocal.begin() as session:
+            session.add(_event_record(done))
+        await event_broker.publish(done)
+    except Exception:
+        logger.exception("Research rerun %s could not be completed", analysis_id)
+        failed = create_progress_event(
+            analysis_id=analysis_id,
+            event="analysis_failed",
+            status="failed",
+            message="Research rerun could not be completed.",
+            sequence=last_sequence + 1,
+        )
+        async with connection.AsyncSessionLocal.begin() as session:
+            analysis = await session.get(AnalysisRun, analysis_id)
+            if analysis is not None:
+                analysis.status = "failed"
+            session.add(_event_record(failed))
+        await event_broker.publish(failed)

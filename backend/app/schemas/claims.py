@@ -5,7 +5,9 @@ from app.schemas.deck import DeckContent, SlideContent as DeckSlide
 from app.schemas.common import AnalysisStatus
 
 ClaimCategory = Literal[
+    "market",
     "market_size",
+    "financial",
     "financials",
     "traction",
     "technology",
