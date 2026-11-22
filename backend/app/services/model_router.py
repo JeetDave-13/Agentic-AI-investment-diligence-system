@@ -1,7 +1,10 @@
 import asyncio
+import json
 import logging
 from dataclasses import dataclass
+from typing import TypeVar
 
+from pydantic import BaseModel, ValidationError
 from app.core.config import Settings, get_settings
 from app.services.model_providers.base import (
     BaseModelProvider,
@@ -16,6 +19,11 @@ from app.services.model_providers.ollama import OllamaProvider
 from app.services.response_cache import ResponseCache
 
 logger = logging.getLogger(__name__)
+T = TypeVar("T", bound=BaseModel)
+
+
+class InvalidModelResponseError(ProviderError):
+    """The model did not return JSON matching the requested schema."""
 
 
 @dataclass(frozen=True)
@@ -76,6 +84,17 @@ class ModelRouter:
         order = [primary, *fallback]
         return list(dict.fromkeys(order))
 
+    @staticmethod
+    def _provider_is_configured(provider: BaseModelProvider) -> bool:
+        configured = getattr(provider, "configured", None)
+        if configured is not None:
+            return bool(configured)
+        if isinstance(provider, (GeminiProvider, GroqProvider)):
+            return bool(getattr(provider, "api_key", None))
+        if isinstance(provider, OllamaProvider):
+            return bool(getattr(provider, "base_url", None))
+        return True
+
     async def generate(
         self,
         prompt: str,
@@ -88,7 +107,10 @@ class ModelRouter:
         for provider_name in self._provider_order():
             provider = self.providers.get(provider_name)
             if provider is None:
-                failures.append(f"{provider_name}: provider is not configured")
+                logger.debug("Skipping unconfigured model provider %s", provider_name)
+                continue
+            if not self._provider_is_configured(provider):
+                logger.debug("Skipping unconfigured model provider %s", provider_name)
                 continue
 
             key = self.cache.build_key(
@@ -152,6 +174,54 @@ class ModelRouter:
 
         details = "; ".join(failures) if failures else "no providers configured"
         raise ProviderError(f"All configured model providers failed: {details}")
+
+    async def complete_json(
+        self,
+        system: str,
+        prompt: str,
+        Schema: type[T],
+    ) -> T:
+        schema = Schema.model_json_schema()
+        request = (
+            f"{prompt}\n\nReturn one JSON object matching this schema:\n"
+            f"{json.dumps(schema, ensure_ascii=False)}"
+        )
+        response_format = {"type": "json_schema", "json_schema": schema}
+        last_error: Exception | None = None
+
+        for attempt in range(2):
+            if attempt:
+                request = (
+                    "Correct the previous response. Return only valid JSON that "
+                    "matches the requested schema. Preserve supported content and "
+                    "do not invent information.\n"
+                    f"Validation error: {last_error}\n"
+                    f"Previous response:\n{response.text}\n\n"
+                    f"Original request:\n{request}"
+                )
+            response = await self.generate(
+                prompt=request,
+                system_prompt=system,
+                temperature=0.0,
+                response_format=response_format,
+            )
+            content = response.text.strip()
+            if content.startswith("```"):
+                lines = content.splitlines()
+                if len(lines) >= 3 and lines[-1].strip() == "```":
+                    content = "\n".join(lines[1:-1]).strip()
+                    if content.lower().startswith("json\n"):
+                        content = content[5:]
+            try:
+                payload = json.loads(content)
+                return Schema.model_validate(payload)
+            except (ValidationError, ValueError) as exc:
+                last_error = exc
+
+        raise InvalidModelResponseError(
+            f"Model response did not match {Schema.__name__} after one repair retry: "
+            f"{last_error}"
+        ) from last_error
 
     async def _generate_with_retries(
         self,

@@ -1,11 +1,12 @@
 """Evaluate extracted claims against the authored synthetic-deck labels.
 
-Claim matching uses case-folded alphanumeric token multisets and token F1,
-with a default 0.72 threshold and one-to-one maximum-cardinality matching.
-It ignores punctuation, token order and semantics, so paraphrases may be
-missed and unrelated claims with overlapping words may be paired. Category,
-slide and quote scores are computed only over matched claim pairs; exact quote
-preservation is a strict string comparison against the authored quote.
+Claim matching requires an exact slide-number match and uses case-folded
+alphanumeric token multisets and token F1 for claim text, with a default 0.72
+threshold and one-to-one maximum-cardinality matching. It ignores punctuation,
+token order and semantics, so paraphrases may be missed and unrelated claims
+with overlapping words may be paired. Category and quote scores are computed
+only over matched claim pairs; exact quote preservation is a strict string
+comparison against the authored quote.
 Mocked mode validates deterministic fixture responses through ClaimsAnalystAgent.
 It is a pipeline/evaluator check, not a measure of real model quality.
 """
@@ -18,6 +19,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
+
+from pydantic import BaseModel
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -40,8 +43,16 @@ class FixtureModelRouter:
     def __init__(self, response: str) -> None:
         self.response = response
 
-    async def generate(self, **kwargs: Any) -> str:
-        return self.response
+    async def complete_json(
+        self,
+        system: str,
+        prompt: str,
+        Schema: type[BaseModel],
+    ) -> BaseModel:
+        payload = json.loads(self.response)
+        if "claims" not in payload:
+            raise ValueError("Fixture response has no claims")
+        return Schema.model_validate({"claims": payload["claims"]})
 
 
 def _tokens(text: str) -> Counter[str]:
@@ -72,6 +83,12 @@ def match_claims(
                     predicted_claim["claim_text"],
                 ))
                 for predicted_index, predicted_claim in enumerate(predicted)
+                if (
+                    "slide_number" not in expected_claim
+                    or "slide_number" not in predicted_claim
+                    or expected_claim["slide_number"]
+                    == predicted_claim["slide_number"]
+                )
             ),
             key=lambda item: (-item[1], item[0]),
         )
@@ -274,10 +291,14 @@ async def evaluate_dataset(
             else "Scores reflect one live model run and are not a stable benchmark."
         ),
         "matching": {
-            "method": "one-to-one maximum-cardinality matching by token-multiset F1",
+            "method": (
+                "exact slide-number match plus one-to-one maximum-cardinality "
+                "claim-text matching by token-multiset F1"
+            ),
             "normalization": (
                 "Case-fold text and retain ASCII letters and digits as tokens; "
-                "punctuation, currency symbols and token order are ignored."
+                "punctuation, currency symbols and token order are ignored. "
+                "Slide numbers must match exactly."
             ),
             "similarity_threshold": threshold,
             "limitations": (

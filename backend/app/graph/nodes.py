@@ -1,22 +1,28 @@
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from app.agents.claims_analyst import ClaimsAnalystAgent, ClaimsExtractionError
 from app.graph.events import (
+    ProgressEvent,
     ProgressEvent,
     ProgressEventName,
     ProgressStatus,
     create_progress_event,
 )
 from app.schemas.claims import ClaimsExtractionResult
-from app.schemas.deck import DeckContent
 from app.services.deck_parser import (
     DeckParseError,
     EmptyDocumentError,
     UnsupportedDocumentError,
     parse_deck,
 )
+
+
+def _create_research_coordinator():
+    from app.services.research_runner import ResearchCoordinator
+
+    return ResearchCoordinator()
 
 
 def _event(
@@ -41,7 +47,9 @@ def _safe_error(stage: str, error: Exception) -> str:
         if isinstance(error, UnsupportedDocumentError):
             return "Unsupported document format. Provide a PDF or PPTX file."
         if isinstance(error, EmptyDocumentError):
-            return "The document is empty or has no extractable text or tables."
+            return (
+                "The document is empty or scanned/image-only; OCR is not supported."
+            )
         if isinstance(error, DeckParseError):
             return "The document could not be parsed. Check that it is valid and not password-protected."
         return "The document could not be parsed. Check that it is a valid PDF or PPTX."
@@ -131,7 +139,7 @@ async def extract_claims(state: dict[str, Any]) -> dict[str, Any]:
 async def complete_analysis(state: dict[str, Any]) -> dict[str, Any]:
     event = _event(
         state,
-        "analysis_completed",
+        "done",
         "completed",
         "Pitch deck analysis completed.",
     )
@@ -139,6 +147,31 @@ async def complete_analysis(state: dict[str, Any]) -> dict[str, Any]:
         "current_step": "complete_analysis",
         "status": "completed",
         "progress_events": [event],
+    }
+
+
+async def research_agents(
+    state: dict[str, Any],
+    event_callback: Callable[[ProgressEvent], Awaitable[None]] | None = None,
+) -> dict[str, Any]:
+    claims = state.get("claims")
+    if claims is None:
+        return {
+            "current_step": "research_agents",
+            "status": "failed",
+            "errors": ["Research cannot run without extracted claims."],
+        }
+
+    events = await _create_research_coordinator().run(
+        state["analysis_id"],
+        claims,
+        prior_events=state.get("progress_events", []),
+        event_callback=event_callback,
+    )
+    return {
+        "current_step": "research_agents",
+        "status": "running",
+        "progress_events": events,
     }
 
 

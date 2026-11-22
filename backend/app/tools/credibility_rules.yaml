@@ -1,0 +1,31 @@
+source_types:
+  regulatory_filing:
+    rating: high
+    reason: Regulatory filings are authoritative disclosures.
+  government:
+    rating: high
+    reason: Government sources provide authoritative public data.
+  industry_report:
+    rating: high
+    reason: Recognized industry reports provide researched sector evidence.
+  news:
+    rating: medium
+    reason: Established news reporting is secondary evidence.
+  company_website:
+    rating: medium
+    reason: Company-published material is primary only for the company's own facts.
+  encyclopedia:
+    rating: medium
+    reason: Encyclopedias are secondary background sources.
+  patent_database:
+    rating: high
+    reason: Patent databases are authoritative records of filings.
+  blog_or_forum:
+    rating: low
+    reason: Blogs and forums are informal and may not be independently verified.
+  other:
+    rating: unrated
+    reason: The source type has no defined credibility tier.
+recency_years:
+  industry_report: 5
+  news: 3

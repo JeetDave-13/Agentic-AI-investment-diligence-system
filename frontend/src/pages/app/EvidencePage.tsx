@@ -33,10 +33,13 @@ function EvidenceItem({ ev }: { ev: Evidence }) {
         <span className={`border px-2 py-0.5 text-xs ${cred.cls}`}>{cred.label}</span>
       </div>
       <p className="mt-1 break-all font-mono text-[0.7rem] text-faint">{ev.source_url}</p>
+      {ev.source_type && <p className="mt-2 text-xs uppercase tracking-wide text-faint">{ev.source_type.replaceAll('_', ' ')}</p>}
       <p className="mt-3 text-sm leading-relaxed text-muted">{ev.excerpt}</p>
+      {ev.stance_rationale && <p className="mt-2 text-sm text-muted">{ev.stance_rationale}</p>}
       <p className="mt-3 text-xs text-faint">
         {ev.credibility_note}
         {ev.published_date && <span className="font-mono"> · Published {formatDate(ev.published_date)}</span>}
+        {ev.limitations && <span> · {ev.limitations}</span>}
       </p>
     </li>
   )
@@ -91,10 +94,14 @@ function EvidenceList({ id }: { id: string }) {
               <h2 id={`h-${c.id}`} className="mt-3 font-display text-xl font-semibold leading-snug">
                 {c.text}
               </h2>
+              <blockquote className="mt-3 border-l-2 border-line-strong pl-3 text-sm text-faint">
+                {c.exact_quote}
+              </blockquote>
             </div>
             <div className="grid gap-6 md:grid-cols-2">
               <Group title="Supporting evidence" items={items.filter((e) => e.stance === 'supporting')} />
               <Group title="Contradicting evidence" items={items.filter((e) => e.stance === 'contradicting')} />
+              <Group title="Neutral or unclear evidence" items={items.filter((e) => e.stance === 'neutral')} />
             </div>
           </section>
         )

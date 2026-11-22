@@ -111,6 +111,10 @@ function ClaimsTable({ id }: { id: string }) {
                     <Link to={`/app/analyses/${id}/evidence#claim-${c.id}`} className="hover:text-accent">
                       {c.text}
                     </Link>
+                    <p className="mt-2 border-l-2 border-line-strong pl-3 text-xs leading-relaxed text-faint">
+                      <span className="mr-1 font-medium text-muted">Quote:</span>
+                      "{c.exact_quote}"
+                    </p>
                   </td>
                   <td className="px-4 py-4 text-muted">{CATEGORY_LABEL[c.category]}</td>
                   <td className="px-4 py-4 font-mono text-xs text-muted">{c.source_slide ?? 'Unknown'}</td>

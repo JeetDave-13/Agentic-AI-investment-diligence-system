@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from pydantic import BaseModel
 
 from app.core.config import Settings
 from app.services.model_providers.base import (
@@ -8,7 +9,9 @@ from app.services.model_providers.base import (
     ProviderError,
     ProviderResponse,
     RateLimitError,
+    TemporaryProviderError,
 )
+from app.services.model_providers.gemini import GeminiProvider
 from app.services.model_router import ModelRouter
 from app.services.response_cache import ResponseCache
 
@@ -16,11 +19,12 @@ from app.services.response_cache import ResponseCache
 class MockProvider:
     name = "mock"
 
-    def __init__(self, name, model, result=None, errors=None):
+    def __init__(self, name, model, result=None, errors=None, results=None):
         self.name = name
         self._model = model
         self.result = result
         self.errors = list(errors or [])
+        self.results = list(results or [])
         self.calls = 0
 
     @property
@@ -38,11 +42,20 @@ class MockProvider:
         if self.errors:
             error = self.errors.pop(0)
             raise error
+        result = self.results.pop(0) if self.results else self.result
         return ProviderResponse(
-            text=self.result or "mock response",
+            text=result or "mock response",
             provider=self.name,
             model=self._model,
         )
+
+
+class JsonResult(BaseModel):
+    answer: str
+
+
+class OtherJsonResult(BaseModel):
+    value: str
 
 
 def make_settings(tmp_path, primary="gemini", fallbacks=None, cache_enabled=False):
@@ -89,6 +102,24 @@ def test_temporary_rate_limit_is_retried(tmp_path):
     result = asyncio.run(router.generate("hello"))
     assert result.text == "recovered"
     assert gemini.calls == 3
+
+
+def test_temporary_server_error_is_retried(tmp_path):
+    gemini = MockProvider(
+        "gemini",
+        "gemini-test",
+        "recovered",
+        errors=[TemporaryProviderError("server error")],
+    )
+    router = ModelRouter(
+        settings=make_settings(tmp_path),
+        providers={"gemini": gemini},
+        retries=1,
+        retry_backoff_seconds=0,
+    )
+    result = asyncio.run(router.generate("hello"))
+    assert result.text == "recovered"
+    assert gemini.calls == 2
 
 
 def test_fallback_gemini_to_groq(tmp_path):
@@ -173,3 +204,69 @@ def test_failed_responses_are_not_cached(tmp_path):
     with pytest.raises(ProviderError):
         asyncio.run(router.generate("not cached"))
     assert gemini.calls == 1
+
+
+def test_unconfigured_provider_is_skipped(tmp_path):
+    groq = MockProvider("groq", "groq-test", "fallback")
+    settings = make_settings(tmp_path, fallbacks=["groq"])
+    router = ModelRouter(
+        settings=settings,
+        providers={
+            "gemini": GeminiProvider(None, "gemini-test"),
+            "groq": groq,
+        },
+    )
+    result = asyncio.run(router.generate("hello"))
+    assert result.provider == "groq"
+    assert groq.calls == 1
+
+
+def test_complete_json_repairs_invalid_json_once(tmp_path):
+    provider = MockProvider(
+        "gemini",
+        "gemini-test",
+        results=["not json", '{"answer":"repaired"}'],
+    )
+    router = ModelRouter(
+        settings=make_settings(tmp_path),
+        providers={"gemini": provider},
+        retry_backoff_seconds=0,
+    )
+    result = asyncio.run(router.complete_json("system", "prompt", JsonResult))
+    assert result == JsonResult(answer="repaired")
+    assert provider.calls == 2
+
+
+def test_complete_json_repairs_schema_mismatch(tmp_path):
+    provider = MockProvider(
+        "gemini",
+        "gemini-test",
+        results=['{"wrong":"shape"}', '{"answer":"fixed"}'],
+    )
+    router = ModelRouter(
+        settings=make_settings(tmp_path),
+        providers={"gemini": provider},
+        retry_backoff_seconds=0,
+    )
+    result = asyncio.run(router.complete_json("system", "prompt", JsonResult))
+    assert result.answer == "fixed"
+    assert provider.calls == 2
+
+
+def test_complete_json_cache_key_includes_schema(tmp_path):
+    provider = MockProvider(
+        "gemini",
+        "gemini-test",
+        results=['{"answer":"one"}', '{"value":"two"}'],
+    )
+    router = ModelRouter(
+        settings=make_settings(tmp_path, cache_enabled=True),
+        providers={"gemini": provider},
+    )
+    first = asyncio.run(router.complete_json("system", "same prompt", JsonResult))
+    second = asyncio.run(
+        router.complete_json("system", "same prompt", OtherJsonResult)
+    )
+    assert first.answer == "one"
+    assert second.value == "two"
+    assert provider.calls == 2

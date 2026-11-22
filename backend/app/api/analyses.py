@@ -7,15 +7,24 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.database.connection import get_session
-from app.database.models import Analysis, AnalysisRun, PitchDocument
+from app.database.models import (
+    Analysis,
+    AnalysisEvent,
+    AnalysisRun,
+    ClaimRecord,
+    PitchDocument,
+    ResearchFindingRecord,
+    ResearchTaskRecord,
+)
 from app.schemas.common import AnalysisAccepted, AnalysisOut
 from app.services.analysis_runner import execute_analysis
+from app.services.event_broker import event_broker
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
@@ -44,8 +53,66 @@ async def get_analysis(
     return analysis
 
 
+@router.post("/{analysis_id}/rerun", response_model=AnalysisAccepted, status_code=202)
+async def rerun_analysis(
+    analysis_id: str,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+) -> AnalysisAccepted:
+    analysis = await session.get(AnalysisRun, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    if analysis.status != "failed":
+        raise HTTPException(
+            status_code=409,
+            detail="Only failed analyses can be run again.",
+        )
+    document_path = Path(analysis.stored_path)
+    if not document_path.is_file():
+        raise HTTPException(
+            status_code=409,
+            detail="The uploaded document is no longer available.",
+        )
+
+    transition = await session.execute(
+        update(AnalysisRun)
+        .where(
+            AnalysisRun.id == analysis_id,
+            AnalysisRun.status == "failed",
+        )
+        .values(status="queued", claim_count=None)
+    )
+    if transition.rowcount != 1:
+        await session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Only failed analyses can be run again.",
+        )
+    await session.execute(
+        delete(ResearchFindingRecord).where(
+            ResearchFindingRecord.analysis_id == analysis_id
+        )
+    )
+    await session.execute(
+        delete(ResearchTaskRecord).where(
+            ResearchTaskRecord.analysis_id == analysis_id
+        )
+    )
+    await session.execute(
+        delete(ClaimRecord).where(ClaimRecord.analysis_id == analysis_id)
+    )
+    await session.execute(
+        delete(AnalysisEvent).where(AnalysisEvent.analysis_id == analysis_id)
+    )
+    await session.commit()
+    await event_broker.clear(analysis_id)
+    background_tasks.add_task(execute_analysis, analysis_id, str(document_path))
+    return AnalysisAccepted(analysis_id=analysis_id, status="queued")
+
+
 @router.post("", response_model=AnalysisOut, status_code=201)
 async def create_analysis(
+    background_tasks: BackgroundTasks,
     company_name: str = Form(..., min_length=1, max_length=200),
     context: str | None = Form(None, max_length=4000),
     file: UploadFile = File(...),
@@ -87,6 +154,7 @@ async def create_analysis(
     )
     await session.commit()
     await session.refresh(analysis)
+    background_tasks.add_task(execute_analysis, analysis.id, analysis.stored_path)
     logger.info("Created analysis %s (%s bytes)", analysis.id, len(data))
     return analysis
 

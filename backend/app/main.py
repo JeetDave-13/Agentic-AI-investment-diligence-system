@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import analyses, claims, events
+from app.api import analyses, claims, events, research
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.database.connection import dispose_database, get_session, init_database
@@ -44,6 +44,7 @@ app.include_router(analyses.router)
 app.include_router(analyses.analysis_router)
 app.include_router(claims.router)
 app.include_router(events.router)
+app.include_router(research.router)
 
 
 @app.get("/", tags=["system"])

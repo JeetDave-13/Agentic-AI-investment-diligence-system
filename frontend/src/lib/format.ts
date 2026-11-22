@@ -20,6 +20,8 @@ export const STATUS_LABEL: Record<VerificationStatus, string> = {
 }
 
 export const CATEGORY_LABEL: Record<ClaimCategory, string> = {
+  market_size: 'Market size',
+  financials: 'Financials',
   market: 'Market',
   financial: 'Financial',
   traction: 'Traction',
@@ -27,6 +29,7 @@ export const CATEGORY_LABEL: Record<ClaimCategory, string> = {
   competition: 'Competition',
   team: 'Team',
   business_model: 'Business model',
+  other: 'Other',
 }
 
 export const AGENT_LABEL: Record<AgentId, string> = {

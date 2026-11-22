@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
-import { AGENT_ORDER } from '../lib/format'
 import {
   SAMPLE_ID,
   sampleAnalysis,
@@ -50,12 +49,15 @@ export function useInvestmentMemo(id: string) {
   })
 }
 
-export type StreamState = 'sample' | 'connecting' | 'live' | 'unavailable'
+export type StreamState = 'sample' | 'connecting' | 'live' | 'done' | 'unavailable'
 
 /** Subscribes to backend Server-Sent Events. Never invents events. */
 export function useAgentEvents(id: string) {
+  const queryClient = useQueryClient()
   const [latest, setLatest] = useState<Partial<Record<AgentId, AgentEvent>>>({})
   const [stream, setStream] = useState<StreamState>(isSample(id) ? 'sample' : 'connecting')
+  const [generation, setGeneration] = useState(0)
+  const restart = useCallback(() => setGeneration((current) => current + 1), [])
 
   useEffect(() => {
     if (isSample(id)) {
@@ -67,27 +69,97 @@ export function useAgentEvents(id: string) {
     setStream('connecting')
     const source = new EventSource(api.eventsUrl(id))
     let opened = false
+    const eventNames = [
+      'analysis_started',
+      'parsing_started',
+      'parsing_completed',
+      'claims_extraction_started',
+      'claims_extraction_completed',
+      'research_agents',
+      'done',
+      'analysis_failed',
+    ]
     source.onopen = () => {
       opened = true
       setStream('live')
     }
-    source.onmessage = (msg) => {
+    const onProgress = (message: Event) => {
       try {
-        const event = JSON.parse(msg.data) as AgentEvent
-        if (AGENT_ORDER.includes(event.agent)) setLatest((prev) => ({ ...prev, [event.agent]: event }))
+        const event = JSON.parse((message as MessageEvent<string>).data) as {
+          event: string
+          status: 'running' | 'completed' | 'failed'
+          message: string
+          timestamp: string
+        }
+        if (event.event === 'claims_extraction_started') {
+          setLatest((prev) => ({
+            ...prev,
+            claims_analyst: {
+              agent: 'claims_analyst',
+              state: 'running',
+              progress: 10,
+              activity: event.message,
+              timestamp: event.timestamp,
+            },
+          }))
+        } else if (event.event === 'claims_extraction_completed') {
+          setLatest((prev) => ({
+            ...prev,
+            claims_analyst: {
+              agent: 'claims_analyst',
+              state: 'completed',
+              progress: 100,
+              activity: event.message,
+              timestamp: event.timestamp,
+            },
+          }))
+        } else if (event.event === 'analysis_failed') {
+          setLatest((prev) => ({
+            ...prev,
+            claims_analyst: {
+              agent: 'claims_analyst',
+              state: 'failed',
+              progress: null,
+              activity: event.message,
+              timestamp: event.timestamp,
+            },
+          }))
+        } else if (event.event === 'research_agents') {
+          const completed = event.status === 'completed'
+          setLatest((prev) => ({
+            ...prev,
+            research_agents: {
+              agent: 'research_agents',
+              state: completed ? 'completed' : 'running',
+              progress: completed ? 100 : 10,
+              activity: event.message,
+              timestamp: event.timestamp,
+            },
+          }))
+        }
+
+        if (event.event === 'done' || event.event === 'analysis_failed') {
+          source.close()
+          setStream('done')
+          void queryClient.invalidateQueries({ queryKey: ['analyses'] })
+          void queryClient.invalidateQueries({ queryKey: ['analysis', id] })
+          void queryClient.invalidateQueries({ queryKey: ['claims', id] })
+          void queryClient.invalidateQueries({ queryKey: ['evidence', id] })
+          void queryClient.invalidateQueries({ queryKey: ['research', id] })
+        }
       } catch {
-        /* ignore malformed events */
+        // Ignore malformed event payloads; a later valid event may still arrive.
       }
     }
+    for (const eventName of eventNames) source.addEventListener(eventName, onProgress)
     source.onerror = () => {
-      // Never opened: the endpoint is not implemented. Stop retrying.
       if (!opened) {
         source.close()
         setStream('unavailable')
       }
     }
     return () => source.close()
-  }, [id])
+  }, [id, generation, queryClient])
 
-  return { latest, stream }
+  return { latest, stream, restart }
 }

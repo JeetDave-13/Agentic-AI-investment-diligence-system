@@ -1,7 +1,15 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -75,6 +83,140 @@ class ClaimRecord(Base):
     slide_number: Mapped[int] = mapped_column(Integer)
     exact_quote: Mapped[str] = mapped_column(Text)
     context: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AnalysisEvent(Base):
+    """A persisted progress event for one analysis run."""
+
+    __tablename__ = "analysis_events"
+    __table_args__ = (
+        UniqueConstraint("analysis_id", "sequence", name="uq_analysis_event_sequence"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        index=True,
+    )
+    event: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20))
+    message: Mapped[str] = mapped_column(Text)
+    sequence: Mapped[int] = mapped_column(Integer)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ResearchTaskRecord(Base):
+    """One idempotent research task for a stored claim."""
+
+    __tablename__ = "research_tasks"
+    __table_args__ = (
+        UniqueConstraint("analysis_id", "dedupe_key", name="uq_research_task_dedupe"),
+        ForeignKeyConstraint(
+            ["analysis_id", "claim_id"],
+            ["analysis_claims.analysis_id", "analysis_claims.claim_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    analysis_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        index=True,
+    )
+    claim_id: Mapped[str] = mapped_column(String(100))
+    agent: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(32), default="queued")
+    entity: Mapped[str] = mapped_column(String(300))
+    metric: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    value: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    time_period: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    claim_type: Mapped[str] = mapped_column(String(32), default="factual")
+    dedupe_key: Mapped[str] = mapped_column(String(64))
+    query_count: Mapped[int] = mapped_column(Integer, default=0)
+    fetch_count: Mapped[int] = mapped_column(Integer, default=0)
+    model_call_count: Mapped[int] = mapped_column(Integer, default=0)
+    discarded_findings: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ResearchSourceRecord(Base):
+    """A distinct retrieved source and its content snapshot."""
+
+    __tablename__ = "sources"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    normalized_url: Mapped[str] = mapped_column(String(2048), unique=True)
+    url: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    source_type: Mapped[str] = mapped_column(String(32))
+    publication_date: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    credibility: Mapped[str] = mapped_column(String(16))
+    credibility_reason: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+
+
+class ResearchFindingRecord(Base):
+    """Grounded evidence associated with one claim and one research task."""
+
+    __tablename__ = "research_findings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["analysis_id", "claim_id"],
+            ["analysis_claims.analysis_id", "analysis_claims.claim_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    finding_id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    analysis_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        index=True,
+    )
+    claim_id: Mapped[str] = mapped_column(String(100))
+    task_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("research_tasks.id", ondelete="CASCADE"),
+        index=True,
+    )
+    source_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("sources.id"),
+        index=True,
+    )
+    agent_name: Mapped[str] = mapped_column(String(80))
+    finding_summary: Mapped[str] = mapped_column(Text)
+    evidence_text: Mapped[str] = mapped_column(Text)
+    stance: Mapped[str] = mapped_column(String(16))
+    stance_rationale: Mapped[str] = mapped_column(Text)
+    source_title: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text)
+    source_type: Mapped[str] = mapped_column(String(32))
+    publication_date: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    relevance: Mapped[float] = mapped_column()
+    credibility: Mapped[str] = mapped_column(String(16))
+    credibility_reason: Mapped[str] = mapped_column(Text)
+    research_status: Mapped[str] = mapped_column(String(32))
+    limitations: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 # Existing API and tests can use this shorter name; it is the same SQLAlchemy model.

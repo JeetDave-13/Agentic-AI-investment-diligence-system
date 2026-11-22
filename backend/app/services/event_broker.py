@@ -66,7 +66,7 @@ class EventBroker:
             self._channels.move_to_end(event.analysis_id)
             channel.updated_at = now
             channel.history.append(event)
-            if event.event in {"analysis_completed", "analysis_failed"}:
+            if event.event in {"done", "analysis_failed"}:
                 channel.terminal = True
 
             for queue in tuple(channel.subscribers):
@@ -117,6 +117,16 @@ class EventBroker:
         async with self._lock:
             channel = self._channels.get(analysis_id)
             return channel is not None and bool(channel.history)
+
+    async def clear(self, analysis_id: str) -> None:
+        async with self._lock:
+            channel = self._channels.pop(analysis_id, None)
+            if channel is None:
+                return
+            for queue in channel.subscribers:
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait(None)
 
 
 event_broker = EventBroker()

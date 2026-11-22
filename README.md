@@ -12,7 +12,7 @@ This system supports human decision-making. It does not decide whether an invest
 
 Manual pitch-deck due diligence requires collecting, categorizing, researching and comparing many claims. Investment Intelligence will automate this process while clearly preserving uncertainty, source citations and missing evidence.
 
-The current backend foundation includes document parsing, claim extraction, model routing, database persistence and API access. Research agents and external research integrations are intentionally not implemented yet.
+The current backend includes document parsing, claim extraction, model routing, bounded public-source research, evidence persistence and API access. Evidence is not a final verification or investment recommendation; independent claim verification and memo generation remain future phases.
 
 ## Current Development Status
 
@@ -26,11 +26,14 @@ The current backend foundation includes document parsing, claim extraction, mode
 | Claims Analyst: structured claim extraction | Implemented and tested |
 | LangGraph parse-and-claims workflow | Implemented and tested |
 | FastAPI upload, persisted claims and SSE progress | Implemented and tested |
-| Research agents, evidence verification and investment memo | Pending |
+| Six specialist research agents and evidence endpoints | Implemented and tested with mocked sources |
+| Independent claim verification and investment memo | Pending |
 
 Screens that depend on pending endpoints show an explicit "not available yet" state. A clearly labelled development preview with sample data (a fictional company) can be opened from those states or from the empty dashboard. No sample data is ever mixed with live data.
 
-Analysis execution uses FastAPI in-process background tasks. The workflow persists status and extracted claims to SQLite, but jobs are not durable across process restarts and there is no worker queue. SSE history is process-local, bounded to 100 events per analysis and retained for up to one hour (with a bounded number of analysis channels). Direct graph execution remains in-memory and does not support checkpoint/resume.
+Analysis execution uses FastAPI in-process background tasks. Status, claims, research tasks, findings, sources and progress events are persisted to SQLite; SSE uses a bounded in-process live broker and replays persisted events after reconnects. A process restart marks analyses and active research tasks as failed. Jobs are not durable across process restarts and there is no worker queue. Direct graph execution remains in-memory and does not support checkpoint/resume. PDF/PPTX extraction includes text, tables, grouped PowerPoint shapes, and speaker notes; scanned or image-only documents fail with a clear OCR-not-supported error.
+
+Research routes claim categories to six specialists (market, financial, traction, product/technology, competition and team). Existing stored categories are preserved; `market_size` routes to market, `financials` to financial, and `other` is recorded as not researchable. Research is bounded by task, time, query, fetch, model-call, response-size and concurrency settings. Findings are retained only when their quoted evidence is an exact substring of retrieved source content and their URL matches a retrieved source. Forecasts are marked forward-looking and include an explicit limitation.
 
 ## Backend Technology Stack
 
@@ -45,9 +48,10 @@ The implemented backend currently uses:
 - PyMuPDF for PDF text/table extraction
 - python-pptx for PowerPoint text/table extraction
 - pytest
+- httpx and PyYAML for bounded source retrieval and credibility rules
 - React, Vite and TypeScript for the existing frontend
 
-Later phases may add ChromaDB, MCP tools, Langfuse, research/verification agents and report generation.
+Later phases may add ChromaDB, MCP tools, Langfuse, independent verification and report generation.
 
 ## High-Level Architecture
 
@@ -61,7 +65,7 @@ Pitch deck upload
   -> Human-readable investment memo
 ```
 
-The planned agent flow includes market, financial, traction, technology and competitive research agents. Those research agents and external integrations are still pending; the Claims Analyst is the only implemented agent.
+The implemented agent flow includes the Claims Analyst and six category-focused research specialists. Independent verification and memo writing are not implemented; the interface labels those agents "Not run in this version".
 
 ## Structure
 
@@ -73,7 +77,7 @@ investment-intelligence/
       core/              config.py, logging.py
       database/          connection.py, models.py (SQLite, Postgres-ready)
       schemas/           common.py, claims.py, deck.py
-      api/               analyses.py, claims.py, events.py
+      api/               analyses.py, claims.py, events.py, research.py
       agents/ graph/ tools/ services/ evaluation/
     tests/
     requirements.txt
@@ -102,7 +106,7 @@ python -m venv .venv
 # Confirm the environment.
 python --version
 
-# Install the Phase 1 dependencies.
+# Install the backend dependencies.
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 
@@ -165,15 +169,26 @@ Design tokens live in `src/index.css` (CSS variables) and `tailwind.config.js`. 
 | `GET /api/health` | Implemented |
 | `GET /api/analyses`, `GET /api/analyses/{id}` | Implemented |
 | `POST /analysis` (multipart: `file`, optional `company_name`) | Implemented. PDF/PPTX validation, configurable size limit, queued in-process analysis |
-| `GET /claims/{analysis_id}` | Implemented. Returns persisted claims and analysis status |
-| `GET /events/{analysis_id}` | Implemented. SSE progress events; reconnect with `Last-Event-ID` |
-| `POST /api/analyses` (legacy multipart: `company_name`, `context`, `file`) | Implemented for the existing analysis-history flow |
-| `GET /api/analyses/{id}/events` (SSE of `AgentEvent`) | Pending |
-| `GET /api/analyses/{id}/claims` | Pending |
-| `GET /api/analyses/{id}/evidence` | Pending |
+| `POST /api/analyses` (multipart: `company_name`, `context`, `file`) | Implemented. Creates an analysis-history entry and starts claim extraction |
+| `GET /claims/{analysis_id}` | Implemented. Returns persisted claims, exact quotes, slide numbers, and analysis status |
+| `GET /events/{analysis_id}` | Implemented. Persisted SSE progress events; reconnect with `Last-Event-ID`; terminal `done` event |
+| `POST /api/analyses/{id}/rerun` | Implemented for failed analyses; clears the previous run's claims/events and queues a fresh run |
+| `GET /research/{analysis_id}` | Implemented. Research summary, counts, status and findings |
+| `GET /research/{analysis_id}/tasks` | Implemented. Per-claim specialist task status and budgets |
+| `GET /research/{analysis_id}/findings` | Implemented. Grounded evidence findings |
+| `GET /research/{analysis_id}/claims/{claim_id}/evidence` | Implemented. Evidence associated with one claim |
+| `GET /research/{analysis_id}/findings/{finding_id}` | Implemented. One finding |
 | `GET /api/analyses/{id}/memo` | Pending |
 
-Response shapes for pending endpoints are defined in `frontend/src/lib/types.ts` so the backend can implement them without frontend changes.
+The frontend displays each claim's exact source quote, and groups evidence as supporting, contradicting or neutral. Verification and memo agents are explicitly labeled "Not run in this version".
+
+### Research providers and safety
+
+`RESEARCH_PROVIDER_ORDER` controls source fallback order. SEC EDGAR is skipped unless `SEC_USER_AGENT` is configured; Tavily is skipped unless `TAVILY_API_KEY` is configured. DuckDuckGo, Google News RSS, Wikidata and Wikipedia need no API key. Provider requests are cached on disk under the research cache settings, rate-limited, retried with exponential backoff on temporary errors, and bounded by response size and timeout.
+
+The shared fetcher accepts only HTTP(S) on standard ports, rejects URLs containing credentials, resolves and rejects non-public IP addresses, and validates every redirect target. These controls reduce SSRF risk; they do not make arbitrary third-party pages trustworthy. Retrieved pages and deck content are treated as untrusted data, and model-produced evidence is checked against fetched text before persistence.
+
+Configure your own SEC contact in `SEC_USER_AGENT`; do not use the example placeholder. Source credibility tiers are rule-based heuristics in `backend/app/tools/credibility_rules.yaml`, not a guarantee of accuracy. Company websites are not treated as independent market evidence, stale news and industry reports are downgraded, and forward-looking statements cannot be verified as future facts.
 
 ## Known limitations
 
@@ -201,9 +216,9 @@ the parser, Claims Analyst validation and scoring pipeline; they are not a measu
 of real model quality. To run against the configured model provider instead, use
 `python evaluation\evaluate_claims.py --mode live`.
 
-Claims are paired one-to-one using token-multiset F1 (case-folded alphanumeric
-tokens) with a default match threshold of 0.72. This lexical comparison is not
-semantic entailment: paraphrases can be missed, unrelated claims can match, and
-the threshold affects results. Category, slide-reference and exact-quote scores
-are calculated only for text-matched pairs; quote preservation requires exact
-string equality with the authored quote.
+Claims are paired one-to-one only when slide numbers match, using token-multiset
+F1 on case-folded alphanumeric text with a default match threshold of 0.72. This
+lexical comparison is not semantic entailment: paraphrases can be missed,
+unrelated claims can match, and the threshold affects results. Category and
+exact-quote scores are calculated for text-matched pairs; quote preservation
+requires exact string equality with the authored quote.

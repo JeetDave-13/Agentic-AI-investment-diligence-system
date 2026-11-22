@@ -122,6 +122,26 @@ def test_parse_pptx_extracts_text_metadata_tables_and_slide_numbers(tmp_path):
     ]
 
 
+def test_parse_pptx_extracts_grouped_text_and_speaker_notes(tmp_path):
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    group = slide.shapes.add_group_shape()
+    group.shapes.add_textbox(
+        Inches(1),
+        Inches(1),
+        Inches(5),
+        Inches(1),
+    ).text = "A group contains 14 active customers."
+    slide.notes_slide.notes_text_frame.text = "The company was founded in 2024."
+    path = tmp_path / "grouped-notes.pptx"
+    presentation.save(path)
+
+    deck = parse_pptx(path)
+
+    assert "A group contains 14 active customers." in deck.slides[0].text
+    assert "The company was founded in 2024." in deck.slides[0].text
+
+
 def test_parse_deck_dispatches_supported_extensions(tmp_path):
     pdf_path = create_pdf(tmp_path / "deck.pdf")
     pptx_path = create_pptx(tmp_path / "deck.pptx", include_table=False)
@@ -155,8 +175,25 @@ def test_empty_pdf_is_reported(tmp_path):
     document.save(tmp_path / "empty.pdf")
     document.close()
 
-    with pytest.raises(EmptyDocumentError, match="no extractable text"):
+    with pytest.raises(
+        EmptyDocumentError,
+        match="no extractable text.*Scanned or image-only",
+    ):
         parse_pdf(tmp_path / "empty.pdf")
+
+
+def test_image_only_pdf_is_rejected_as_unsupported_scanned_content(tmp_path):
+    document = pymupdf.open()
+    page = document.new_page()
+    image = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 16, 16), 0)
+    image.clear_with(255)
+    page.insert_image(page.rect, stream=image.tobytes("png"))
+    path = tmp_path / "scanned.pdf"
+    document.save(path)
+    document.close()
+
+    with pytest.raises(EmptyDocumentError, match="Scanned or image-only"):
+        parse_pdf(path)
 
 
 def test_password_protected_pdf_is_reported(tmp_path):

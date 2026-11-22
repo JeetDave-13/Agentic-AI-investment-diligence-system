@@ -1,7 +1,5 @@
 from pathlib import Path
 from collections.abc import Awaitable, Callable
-from typing import Any
-
 from langgraph.graph import END, START, StateGraph
 
 from app.graph.events import ProgressEvent, create_progress_event
@@ -10,6 +8,7 @@ from app.graph.nodes import (
     extract_claims,
     handle_error,
     parse_document,
+    research_agents,
 )
 from app.graph.state import InvestmentAnalysisState
 
@@ -20,11 +19,18 @@ def _route_after_step(state: InvestmentAnalysisState) -> str:
     return "continue"
 
 
-def build_workflow():
-    """Build the in-memory parse-and-extract graph (no checkpointing enabled)."""
+def build_workflow(
+    event_callback: Callable[[ProgressEvent], Awaitable[None]] | None = None,
+):
+    """Build the in-memory parse, extract, and research graph."""
     graph = StateGraph(InvestmentAnalysisState)
+
+    async def run_research(state: InvestmentAnalysisState):
+        return await research_agents(state, event_callback)
+
     graph.add_node("parse_document", parse_document)
     graph.add_node("extract_claims", extract_claims)
+    graph.add_node("research_agents", run_research)
     graph.add_node("complete_analysis", complete_analysis)
     graph.add_node("handle_error", handle_error)
 
@@ -36,6 +42,11 @@ def build_workflow():
     )
     graph.add_conditional_edges(
         "extract_claims",
+        _route_after_step,
+        {"continue": "research_agents", "handle_error": "handle_error"},
+    )
+    graph.add_conditional_edges(
+        "research_agents",
         _route_after_step,
         {"continue": "complete_analysis", "handle_error": "handle_error"},
     )
@@ -67,17 +78,22 @@ async def run_analysis(
         "errors": [],
         "progress_events": [started],
     }
-    graph = build_workflow()
+    published_sequences: set[int] = set()
+
+    async def publish_once(event: ProgressEvent) -> None:
+        if event_callback is None or event.sequence in published_sequences:
+            return
+        published_sequences.add(event.sequence)
+        await event_callback(event)
+
+    graph = build_workflow(publish_once if event_callback else None)
     if event_callback is None:
         return await graph.ainvoke(initial_state)
 
-    await event_callback(started)
+    await publish_once(started)
     final_state: InvestmentAnalysisState = initial_state
-    published_count = 1
     async for current_state in graph.astream(initial_state, stream_mode="values"):
-        new_events = current_state["progress_events"][published_count:]
-        for event in new_events:
-            await event_callback(event)
-        published_count += len(new_events)
+        for event in current_state["progress_events"]:
+            await publish_once(event)
         final_state = current_state
     return final_state

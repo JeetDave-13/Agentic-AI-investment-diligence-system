@@ -10,7 +10,8 @@ ProgressEventName = Literal[
     "parsing_completed",
     "claims_extraction_started",
     "claims_extraction_completed",
-    "analysis_completed",
+    "research_agents",
+    "done",
     "analysis_failed",
 ]
 

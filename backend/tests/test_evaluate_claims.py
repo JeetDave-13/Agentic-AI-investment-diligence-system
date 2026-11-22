@@ -80,7 +80,7 @@ def test_scores_include_unmatched_claims_and_strict_metadata():
         {
             "claim_text": "Revenue was $2 million in 2025.",
             "category": "other",
-            "slide_number": 3,
+            "slide_number": 2,
             "exact_quote": "Revenue of $2 million during 2025",
         },
         {
@@ -97,7 +97,32 @@ def test_scores_include_unmatched_claims_and_strict_metadata():
     assert scores["claim_recall"] == 1.0
     assert scores["claim_f1"] == pytest.approx(2 / 3)
     assert scores["category_accuracy"] == 0.0
-    assert scores["slide_reference_accuracy"] == 0.0
+    assert scores["slide_reference_accuracy"] == 1.0
     assert scores["quote_preservation"] == 0.0
     assert len(scores["unmatched_predicted"]) == 1
     assert DEFAULT_MATCH_THRESHOLD == 0.72
+
+
+def test_wrong_slide_number_does_not_match_even_with_identical_text():
+    scores = score_claims(
+        [
+            {
+                "claim_text": "The company serves 18 clinics.",
+                "slide_number": 2,
+                "category": "traction",
+                "exact_quote": "Serves 18 clinics.",
+            }
+        ],
+        [
+            {
+                "claim_text": "The company serves 18 clinics.",
+                "slide_number": 3,
+                "category": "traction",
+                "exact_quote": "Serves 18 clinics.",
+            }
+        ],
+    )
+    assert scores["matched_claims"] == 0
+    assert scores["claim_precision"] == 0.0
+    assert scores["claim_recall"] == 0.0
+    assert scores["claim_f1"] == 0.0

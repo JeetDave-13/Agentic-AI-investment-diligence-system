@@ -19,12 +19,12 @@ export const sampleAnalysis: Analysis = {
 }
 
 export const sampleClaims: Claim[] = [
-  { id: 'c1', text: 'The global warehouse automation market is $50B today.', category: 'market', source_slide: 4, status: 'contradicted', confidence: 0.82 },
-  { id: 'c2', text: 'Annual recurring revenue reached $2.1M in 2025.', category: 'financial', source_slide: 7, status: 'unverifiable', confidence: 0.4 },
-  { id: 'c3', text: 'Three named competitors lack a vision-based picking system.', category: 'competition', source_slide: 9, status: 'needs_review', confidence: 0.55 },
-  { id: 'c4', text: 'The CTO previously led a robotics team at a public company.', category: 'team', source_slide: 11, status: 'supported', confidence: 0.76 },
-  { id: 'c5', text: 'Revenue is billed per robot per month.', category: 'business_model', source_slide: 6, status: 'supported', confidence: 0.9 },
-  { id: 'c6', text: 'Pilot deployments are running at 12 customer sites.', category: 'traction', source_slide: 8, status: 'unverifiable', confidence: 0.35 },
+  { id: 'c1', text: 'The global warehouse automation market is $50B today.', exact_quote: 'The global warehouse automation market is $50B today.', category: 'market', source_slide: 4, status: 'contradicted', confidence: 0.82 },
+  { id: 'c2', text: 'Annual recurring revenue reached $2.1M in 2025.', exact_quote: 'Annual recurring revenue reached $2.1M in 2025.', category: 'financial', source_slide: 7, status: 'unverifiable', confidence: 0.4 },
+  { id: 'c3', text: 'Three named competitors lack a vision-based picking system.', exact_quote: 'Three named competitors lack a vision-based picking system.', category: 'competition', source_slide: 9, status: 'needs_review', confidence: 0.55 },
+  { id: 'c4', text: 'The CTO previously led a robotics team at a public company.', exact_quote: 'The CTO previously led a robotics team at a public company.', category: 'team', source_slide: 11, status: 'supported', confidence: 0.76 },
+  { id: 'c5', text: 'Revenue is billed per robot per month.', exact_quote: 'Revenue is billed per robot per month.', category: 'business_model', source_slide: 6, status: 'supported', confidence: 0.9 },
+  { id: 'c6', text: 'Pilot deployments are running at 12 customer sites.', exact_quote: 'Pilot deployments are running at 12 customer sites.', category: 'traction', source_slide: 8, status: 'unverifiable', confidence: 0.35 },
 ]
 
 export const sampleEvidence: Evidence[] = [

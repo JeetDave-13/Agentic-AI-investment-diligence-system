@@ -61,6 +61,16 @@ def install_mocks(monkeypatch, *, deck=None, parser_error=None, claims_error=Non
 
     monkeypatch.setattr(nodes, "parse_deck", mock_parse_deck)
     monkeypatch.setattr(nodes, "ClaimsAnalystAgent", lambda: analyst)
+
+    class MockResearchCoordinator:
+        async def run(self, *args, **kwargs):
+            return []
+
+    monkeypatch.setattr(
+        nodes,
+        "_create_research_coordinator",
+        MockResearchCoordinator,
+    )
     return parser_calls, analyst
 
 
@@ -94,7 +104,7 @@ def test_successful_graph_execution_updates_state_and_event_order(monkeypatch):
         "parsing_completed",
         "claims_extraction_started",
         "claims_extraction_completed",
-        "analysis_completed",
+        "done",
     ]
     assert [event.sequence for event in state["progress_events"]] == [1, 2, 3, 4, 5, 6]
     assert all(event.analysis_id == "analysis-123" for event in state["progress_events"])

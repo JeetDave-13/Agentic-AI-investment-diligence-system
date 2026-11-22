@@ -49,6 +49,10 @@ export const api = {
 
   listAnalyses: () => request<Analysis[]>('/analyses'),
   getAnalysis: (id: string) => request<Analysis>(`/analyses/${id}`),
+  rerunAnalysis: (id: string) =>
+    request<{ analysis_id: string; status: 'queued' }>(`/analyses/${id}/rerun`, {
+      method: 'POST',
+    }),
 
   /** Upload with progress. fetch has no upload progress, so XHR is used. */
   createAnalysis(
@@ -86,9 +90,68 @@ export const api = {
     })
   },
 
-  // Pending endpoints. They resolve to ApiError('unavailable') until implemented.
-  getClaims: (id: string) => request<Claim[]>(`/analyses/${id}/claims`),
-  getEvidence: (id: string) => request<Evidence[]>(`/analyses/${id}/evidence`),
+  getClaims: async (id: string) => {
+    const response = await request<{
+      claims: Array<{
+        claim_id: string
+        claim_text: string
+        category: Claim['category']
+        slide_number: number
+        exact_quote: string
+        context: string | null
+      }>
+    }>(`/claims/${id}`)
+    return response.claims.map((claim) => ({
+      id: claim.claim_id,
+      text: claim.claim_text,
+      category: claim.category,
+      source_slide: claim.slide_number,
+      exact_quote: claim.exact_quote,
+      status: null,
+      confidence: null,
+    }))
+  },
+  getEvidence: async (id: string) => {
+    const findings = await request<
+      Array<{
+        finding_id: string
+        claim_id: string
+        stance: 'supports' | 'contradicts' | 'neutral' | 'unclear'
+        stance_rationale: string
+        source_title: string
+        source_url: string
+        source_type: string
+        publication_date: string | null
+        credibility: Evidence['credibility']
+        credibility_reason: string
+        evidence_text: string
+        limitations: string | null
+      }>
+    >(`/research/${id}/findings`)
+    const mapped: Evidence[] = findings.map((finding) => {
+      const stance: Evidence['stance'] =
+        finding.stance === 'supports'
+          ? 'supporting'
+          : finding.stance === 'contradicts'
+            ? 'contradicting'
+            : 'neutral'
+      return {
+        id: finding.finding_id,
+        claim_id: finding.claim_id,
+        stance,
+        stance_rationale: finding.stance_rationale,
+        source_name: finding.source_title,
+        source_url: finding.source_url,
+        source_type: finding.source_type,
+        published_date: finding.publication_date,
+        credibility: finding.credibility,
+        credibility_note: finding.credibility_reason,
+        excerpt: finding.evidence_text,
+        limitations: finding.limitations,
+      }
+    })
+    return mapped
+  },
   getMemo: (id: string) => request<Memo>(`/analyses/${id}/memo`),
-  eventsUrl: (id: string) => `${BASE}/analyses/${id}/events`,
+  eventsUrl: (id: string) => `${BASE}/events/${id}`,
 }

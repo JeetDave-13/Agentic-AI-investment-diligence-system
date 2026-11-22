@@ -5,6 +5,7 @@ from zipfile import BadZipFile
 import pymupdf
 from pptx import Presentation
 from pptx.exc import PackageNotFoundError
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from app.schemas.deck import DeckContent, ExtractedTable, SlideContent
 
@@ -77,7 +78,8 @@ def parse_pdf(file_path: str | Path) -> DeckContent:
 
     if not found_content:
         raise EmptyDocumentError(
-            f"PDF document '{path.name}' has no extractable text or tables."
+            f"PDF document '{path.name}' has no extractable text or tables. "
+            "Scanned or image-only documents are not supported."
         )
     metadata.setdefault("page_count", str(len(slides)))
     return DeckContent(
@@ -126,22 +128,11 @@ def parse_pptx(file_path: str | Path) -> DeckContent:
         for slide_number, slide in enumerate(presentation.slides, start=1):
             text_parts: list[str] = []
             tables: list[ExtractedTable] = []
-            for shape in slide.shapes:
-                if shape.has_table:
-                    rows = [
-                        [cell.text.strip() for cell in row.cells]
-                        for row in shape.table.rows
-                    ]
-                    if any(any(cell for cell in row) for row in rows):
-                        tables.append(ExtractedTable(rows=rows))
-                elif shape.has_text_frame:
-                    shape_text = "\n".join(
-                        paragraph.text
-                        for paragraph in shape.text_frame.paragraphs
-                        if paragraph.text
-                    ).strip()
-                    if shape_text:
-                        text_parts.append(shape_text)
+            _collect_pptx_shapes(slide.shapes, text_parts, tables)
+
+            notes_text = slide.notes_slide.notes_text_frame.text.strip()
+            if notes_text:
+                text_parts.append(notes_text)
 
             text = "\n".join(text_parts)
             found_content = found_content or bool(text.strip()) or bool(tables)
@@ -160,7 +151,8 @@ def parse_pptx(file_path: str | Path) -> DeckContent:
         raise EmptyDocumentError(f"PPTX document '{path.name}' contains no slides.")
     if not found_content:
         raise EmptyDocumentError(
-            f"PPTX document '{path.name}' has no extractable text or tables."
+            f"PPTX document '{path.name}' has no extractable text or tables. "
+            "Scanned or image-only documents are not supported."
         )
     metadata.setdefault("slide_count", str(len(slides)))
     return DeckContent(
@@ -169,6 +161,31 @@ def parse_pptx(file_path: str | Path) -> DeckContent:
         metadata=metadata,
         slides=slides,
     )
+
+
+def _collect_pptx_shapes(
+    shapes: Any,
+    text_parts: list[str],
+    tables: list[ExtractedTable],
+) -> None:
+    for shape in shapes:
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            _collect_pptx_shapes(shape.shapes, text_parts, tables)
+        elif shape.has_table:
+            rows = [
+                [cell.text.strip() for cell in row.cells]
+                for row in shape.table.rows
+            ]
+            if any(any(cell for cell in row) for row in rows):
+                tables.append(ExtractedTable(rows=rows))
+        elif shape.has_text_frame:
+            shape_text = "\n".join(
+                paragraph.text
+                for paragraph in shape.text_frame.paragraphs
+                if paragraph.text
+            ).strip()
+            if shape_text:
+                text_parts.append(shape_text)
 
 
 def _pptx_metadata(presentation: Presentation) -> dict[str, str]:

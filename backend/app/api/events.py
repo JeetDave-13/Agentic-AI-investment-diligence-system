@@ -4,16 +4,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.connection import get_session
-from app.database.models import AnalysisRun
+from app.database.models import AnalysisEvent, AnalysisRun
 from app.graph.events import ProgressEvent
 from app.services.event_broker import EventBroker, EventSubscription, event_broker
 
 router = APIRouter(tags=["events"])
 _HEARTBEAT_SECONDS = 15
-_TERMINAL_EVENTS = {"analysis_completed", "analysis_failed"}
+_TERMINAL_EVENTS = {"done", "analysis_failed"}
 
 
 def _format_sse(event: ProgressEvent) -> str:
@@ -44,27 +45,35 @@ async def stream_analysis_events(
                 detail="Last-Event-ID must be a non-negative sequence number.",
             ) from exc
 
-    if analysis.status in {"completed", "failed"} and not await event_broker.has_history(
-        analysis_id
-    ):
-        async def expired_history():
-            yield ": Event history is no longer available.\n\n"
-
-        return StreamingResponse(
-            expired_history(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
-
     subscription: EventSubscription = await event_broker.subscribe(
         analysis_id,
         after_sequence,
     )
+    persisted_events = list(
+        await session.scalars(
+            select(AnalysisEvent)
+            .where(
+                AnalysisEvent.analysis_id == analysis_id,
+                AnalysisEvent.sequence > after_sequence,
+            )
+            .order_by(AnalysisEvent.sequence)
+        )
+    )
 
     async def event_stream():
+        last_sequence = after_sequence
         try:
-            for event in subscription.history:
+            for record in persisted_events:
+                event = ProgressEvent(
+                    analysis_id=record.analysis_id,
+                    event=record.event,
+                    status=record.status,
+                    message=record.message,
+                    sequence=record.sequence,
+                    timestamp=record.timestamp,
+                )
                 yield _format_sse(event)
+                last_sequence = event.sequence
                 if event.event in _TERMINAL_EVENTS:
                     return
 
@@ -84,7 +93,10 @@ async def stream_analysis_events(
                     continue
                 if event is None:
                     return
+                if event.sequence <= last_sequence:
+                    continue
                 yield _format_sse(event)
+                last_sequence = event.sequence
                 if event.event in _TERMINAL_EVENTS:
                     return
         finally:
