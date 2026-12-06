@@ -42,6 +42,22 @@ def test_numeric_value_normalization(text, value, currency, unit, period):
 
 
 @pytest.mark.parametrize(
+    ("text", "currency"),
+    [
+        ("₹100", "INR"),
+        ("€100", "EUR"),
+        ("£100", "GBP"),
+    ],
+)
+def test_currency_symbols_parse_to_expected_currencies(text, currency):
+    normalized = parse_numeric_value(text)
+    assert normalized is not None
+    assert normalized.value == Decimal("100")
+    assert normalized.currency == currency
+    assert normalized.unit == "amount"
+
+
+@pytest.mark.parametrize(
     ("left", "right", "expected"),
     [
         ("INR 40 crore", "40,00,00,000 INR", "match"),

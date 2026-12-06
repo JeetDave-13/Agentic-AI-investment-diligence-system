@@ -27,13 +27,16 @@ The current backend includes document parsing, claim extraction, model routing, 
 | LangGraph parse-and-claims workflow | Implemented and tested |
 | FastAPI upload, persisted claims and SSE progress | Implemented and tested |
 | Six specialist research agents and evidence endpoints | Implemented and tested with mocked sources |
-| Independent claim verification and investment memo | Pending |
+| Verification foundations (configuration, evaluator, numeric comparison and audit storage) | Implemented and tested; not connected to analysis execution |
+| Independent verification in the analysis pipeline and investment memo | Pending |
 
 Screens that depend on pending endpoints show an explicit "not available yet" state. A clearly labelled development preview with sample data (a fictional company) can be opened from those states or from the empty dashboard. No sample data is ever mixed with live data.
 
 Analysis execution uses FastAPI in-process background tasks. Status, claims, research tasks, findings, sources and progress events are persisted to SQLite; SSE uses a bounded in-process live broker and replays persisted events after reconnects. A process restart marks analyses and active research tasks as failed. Jobs are not durable across process restarts and there is no worker queue. Direct graph execution remains in-memory and does not support checkpoint/resume. PDF/PPTX extraction includes text, tables, grouped PowerPoint shapes, and speaker notes; scanned or image-only documents fail with a clear OCR-not-supported error.
 
 Research routes claim categories to six specialists (market, financial, traction, product/technology, competition and team). Existing stored categories are preserved; `market_size` routes to market, `financials` to financial, and `other` is recorded as not researchable. Research is bounded by task, time, query, fetch, model-call, response-size and concurrency settings. Findings are retained only when their quoted evidence is an exact substring of retrieved source content and their URL matches a retrieved source. Forecasts are marked forward-looking and include an explicit limitation.
+
+Verification foundations evaluate only supplied stored findings. Model output is limited to per-finding directness, entity and period interpretation; verdict rules and confidence are deterministic. Numeric comparison uses `Decimal` normalization and configured tolerances. Same-domain, linked and copied-excerpt sources are grouped for independence. An optional critic can downgrade a contradicted result to human review, but cannot upgrade a result; verifier and critic outputs can be persisted against the original analysis/claim pair. These foundations are not yet invoked by the LangGraph analysis runner and have no verification API endpoint, so an uploaded analysis does not currently receive a verification result.
 
 ## Backend Technology Stack
 
@@ -65,7 +68,7 @@ Pitch deck upload
   -> Human-readable investment memo
 ```
 
-The implemented agent flow includes the Claims Analyst and six category-focused research specialists. Independent verification and memo writing are not implemented; the interface labels those agents "Not run in this version".
+The implemented agent flow includes the Claims Analyst and six category-focused research specialists. Verification foundations exist but are not executed by the current agent flow; memo writing is also pending. The interface labels those agents "Not run in this version".
 
 ## Structure
 
