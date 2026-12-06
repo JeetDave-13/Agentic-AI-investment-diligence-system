@@ -3,9 +3,12 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     DateTime,
+    CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -217,6 +220,69 @@ class ResearchFindingRecord(Base):
     credibility_reason: Mapped[str] = mapped_column(Text)
     research_status: Mapped[str] = mapped_column(String(32))
     limitations: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class VerificationResultRecord(Base):
+    """Auditable system verification output for one stored claim."""
+
+    __tablename__ = "verification_results"
+    __table_args__ = (
+        UniqueConstraint(
+            "analysis_id",
+            "claim_id",
+            name="uq_verification_result_analysis_claim",
+        ),
+        ForeignKeyConstraint(
+            ["analysis_id", "claim_id"],
+            ["analysis_claims.analysis_id", "analysis_claims.claim_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "status IN ('supported', 'contradicted', 'unverifiable', 'needs_review')",
+            name="ck_verification_result_status",
+        ),
+        CheckConstraint(
+            "confidence >= 0 AND confidence <= 1",
+            name="ck_verification_result_confidence",
+        ),
+        CheckConstraint(
+            "verdict_source IN ('system', 'analyst')",
+            name="ck_verification_result_verdict_source",
+        ),
+        Index(
+            "ix_verification_results_analysis_status",
+            "analysis_id",
+            "status",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    analysis_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        index=True,
+    )
+    claim_id: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(24))
+    confidence: Mapped[float] = mapped_column()
+    rationale: Mapped[str] = mapped_column(Text)
+    evidence_ids: Mapped[list[str]] = mapped_column(JSON)
+    limitations: Mapped[list[str]] = mapped_column(JSON)
+    verdict_source: Mapped[str] = mapped_column(String(16), default="system")
+    needs_human_review_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    check_trace: Mapped[dict] = mapped_column(JSON)
+    verifier_output: Mapped[dict] = mapped_column(JSON)
+    critic_output: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_now,
+        onupdate=_now,
+    )
 
 
 # Existing API and tests can use this shorter name; it is the same SQLAlchemy model.

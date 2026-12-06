@@ -1,12 +1,17 @@
 from functools import lru_cache
 from pathlib import Path
-from pydantic import field_validator
+from pydantic import Field, field_validator
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.core.verification_config import VerificationConfig
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_nested_delimiter="__",
+        extra="ignore",
+    )
 
     app_name: str = "Investment Intelligence API"
     app_version: str = "0.1.0"
@@ -51,6 +56,7 @@ class Settings(BaseSettings):
     research_retry_count: int = 2
     research_rate_limit_seconds: float = 1.0
     sec_min_request_interval_seconds: float = 0.11
+    verification: VerificationConfig = Field(default_factory=VerificationConfig)
     research_provider_order: list[str] = [
         "sec_edgar",
         "tavily",
