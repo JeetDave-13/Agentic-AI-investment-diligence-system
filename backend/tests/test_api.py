@@ -433,13 +433,21 @@ def _mock_events(analysis_id, final_event="done"):
 def _install_mock_analysis(monkeypatch, *, failed=False):
     from app.services import analysis_runner
 
-    async def mock_run_analysis(analysis_id, document_path, event_callback):
+    async def mock_run_analysis(
+        analysis_id,
+        document_path,
+        event_callback,
+        claims_ready_callback=None,
+    ):
+        claims = None if failed else _mock_result(Path(document_path).name)
+        if claims is not None and claims_ready_callback is not None:
+            await claims_ready_callback(claims)
         final_event = "analysis_failed" if failed else "done"
         for event in _mock_events(analysis_id, final_event):
             await event_callback(event)
         return {
             "status": "failed" if failed else "completed",
-            "claims": None if failed else _mock_result(Path(document_path).name),
+            "claims": claims,
         }
 
     monkeypatch.setattr(analysis_runner, "run_analysis", mock_run_analysis)

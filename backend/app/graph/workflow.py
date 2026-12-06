@@ -11,6 +11,7 @@ from app.graph.nodes import (
     research_agents,
 )
 from app.graph.state import InvestmentAnalysisState
+from app.schemas.claims import ClaimsExtractionResult
 
 
 def _route_after_step(state: InvestmentAnalysisState) -> str:
@@ -21,12 +22,19 @@ def _route_after_step(state: InvestmentAnalysisState) -> str:
 
 def build_workflow(
     event_callback: Callable[[ProgressEvent], Awaitable[None]] | None = None,
+    claims_ready_callback: (
+        Callable[[ClaimsExtractionResult], Awaitable[None]] | None
+    ) = None,
 ):
     """Build the in-memory parse, extract, and research graph."""
     graph = StateGraph(InvestmentAnalysisState)
 
     async def run_research(state: InvestmentAnalysisState):
-        return await research_agents(state, event_callback)
+        return await research_agents(
+            state,
+            event_callback,
+            claims_ready_callback,
+        )
 
     graph.add_node("parse_document", parse_document)
     graph.add_node("extract_claims", extract_claims)
@@ -59,6 +67,9 @@ async def run_analysis(
     analysis_id: str,
     document_path: str,
     event_callback: Callable[[ProgressEvent], Awaitable[None]] | None = None,
+    claims_ready_callback: (
+        Callable[[ClaimsExtractionResult], Awaitable[None]] | None
+    ) = None,
 ) -> InvestmentAnalysisState:
     started = create_progress_event(
         analysis_id=analysis_id,
@@ -86,7 +97,10 @@ async def run_analysis(
         published_sequences.add(event.sequence)
         await event_callback(event)
 
-    graph = build_workflow(publish_once if event_callback else None)
+    graph = build_workflow(
+        publish_once if event_callback else None,
+        claims_ready_callback,
+    )
     if event_callback is None:
         return await graph.ainvoke(initial_state)
 

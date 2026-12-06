@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 
 from app.core.config import Settings
@@ -17,6 +18,8 @@ from app.tools.web_search_providers import (
     WikidataProvider,
     WikipediaProvider,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def build_research_providers(
@@ -91,6 +94,11 @@ class ResearchProviderRouter:
                 results = await provider.search(query, max_results)
             except ResearchProviderError as exc:
                 errors.append(f"{name}: {exc}")
+                logger.warning(
+                    "Research provider %s failed; trying the next provider: %s",
+                    name,
+                    exc,
+                )
                 continue
             if results:
                 return results

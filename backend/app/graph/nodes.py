@@ -153,6 +153,9 @@ async def complete_analysis(state: dict[str, Any]) -> dict[str, Any]:
 async def research_agents(
     state: dict[str, Any],
     event_callback: Callable[[ProgressEvent], Awaitable[None]] | None = None,
+    claims_ready_callback: Callable[
+        [ClaimsExtractionResult], Awaitable[None]
+    ] | None = None,
 ) -> dict[str, Any]:
     claims = state.get("claims")
     if claims is None:
@@ -161,6 +164,9 @@ async def research_agents(
             "status": "failed",
             "errors": ["Research cannot run without extracted claims."],
         }
+
+    if claims_ready_callback is not None:
+        await claims_ready_callback(claims)
 
     events = await _create_research_coordinator().run(
         state["analysis_id"],

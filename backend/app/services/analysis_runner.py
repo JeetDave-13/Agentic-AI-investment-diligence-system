@@ -34,6 +34,28 @@ async def execute_analysis(analysis_id: str, document_path: str) -> None:
     terminal_event: ProgressEvent | None = None
     last_sequence = 0
 
+    async def persist_claims_for_research(
+        claims: ClaimsExtractionResult,
+    ) -> None:
+        async with connection.AsyncSessionLocal.begin() as session:
+            await session.execute(
+                delete(ClaimRecord).where(ClaimRecord.analysis_id == analysis_id)
+            )
+            session.add_all(
+                [
+                    ClaimRecord(
+                        analysis_id=analysis_id,
+                        claim_id=claim.claim_id,
+                        claim_text=claim.claim_text,
+                        category=claim.category,
+                        slide_number=claim.slide_number,
+                        exact_quote=claim.exact_quote,
+                        context=claim.context,
+                    )
+                    for claim in claims.claims
+                ]
+            )
+
     async def publish_progress(event: ProgressEvent) -> None:
         nonlocal terminal_event, last_sequence
         last_sequence = max(last_sequence, event.sequence)
@@ -60,6 +82,7 @@ async def execute_analysis(analysis_id: str, document_path: str) -> None:
             analysis_id,
             document_path,
             event_callback=publish_progress,
+            claims_ready_callback=persist_claims_for_research,
         )
         if terminal_event is None:
             terminal_event = next(
@@ -79,24 +102,7 @@ async def execute_analysis(analysis_id: str, document_path: str) -> None:
                 raise RuntimeError("Analysis record disappeared during execution.")
 
             claims = state.get("claims")
-            await session.execute(
-                delete(ClaimRecord).where(ClaimRecord.analysis_id == analysis_id)
-            )
             if claims is not None:
-                session.add_all(
-                    [
-                        ClaimRecord(
-                            analysis_id=analysis_id,
-                            claim_id=claim.claim_id,
-                            claim_text=claim.claim_text,
-                            category=claim.category,
-                            slide_number=claim.slide_number,
-                            exact_quote=claim.exact_quote,
-                            context=claim.context,
-                        )
-                        for claim in claims.claims
-                    ]
-                )
                 analysis.claim_count = claims.total_claims
             else:
                 analysis.claim_count = None
