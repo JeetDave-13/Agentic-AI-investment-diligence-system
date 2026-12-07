@@ -76,6 +76,15 @@ export function useAgentEvents(id: string) {
       'claims_extraction_started',
       'claims_extraction_completed',
       'research_agents',
+      'verification_agent_started',
+      'claim_verification_started',
+      'claim_verification_completed',
+      'verification_agent_completed',
+      'verification_agent_failed',
+      'consistency_agent_started',
+      'consistency_agent_progress',
+      'consistency_agent_completed',
+      'consistency_agent_failed',
       'done',
       'analysis_failed',
     ]
@@ -90,6 +99,7 @@ export function useAgentEvents(id: string) {
           status: 'running' | 'completed' | 'failed'
           message: string
           timestamp: string
+          agent?: AgentId
         }
         if (event.event === 'claims_extraction_started') {
           setLatest((prev) => ({
@@ -114,16 +124,25 @@ export function useAgentEvents(id: string) {
             },
           }))
         } else if (event.event === 'analysis_failed') {
-          setLatest((prev) => ({
-            ...prev,
-            claims_analyst: {
-              agent: 'claims_analyst',
-              state: 'failed',
-              progress: null,
-              activity: event.message,
-              timestamp: event.timestamp,
-            },
-          }))
+          setLatest((prev) => {
+            const failedAgent =
+              event.agent ??
+              (prev.consistency_agent?.state === 'running'
+                ? 'consistency_agent'
+                : prev.verification_agent?.state === 'running'
+                  ? 'verification_agent'
+                  : 'claims_analyst')
+            return {
+              ...prev,
+              [failedAgent]: {
+                agent: failedAgent,
+                state: 'failed',
+                progress: null,
+                activity: event.message,
+                timestamp: event.timestamp,
+              },
+            }
+          })
         } else if (event.event === 'research_agents') {
           const completed = event.status === 'completed'
           setLatest((prev) => ({
@@ -132,6 +151,63 @@ export function useAgentEvents(id: string) {
               agent: 'research_agents',
               state: completed ? 'completed' : 'running',
               progress: completed ? 100 : 10,
+              activity: event.message,
+              timestamp: event.timestamp,
+            },
+          }))
+        } else if (
+          event.event === 'verification_agent_started' ||
+          event.event === 'claim_verification_started' ||
+          event.event === 'claim_verification_completed'
+        ) {
+          setLatest((prev) => ({
+            ...prev,
+            verification_agent: {
+              agent: 'verification_agent',
+              state: 'running',
+              progress: null,
+              activity: event.message,
+              timestamp: event.timestamp,
+            },
+          }))
+        } else if (
+          event.event === 'verification_agent_completed' ||
+          event.event === 'verification_agent_failed'
+        ) {
+          setLatest((prev) => ({
+            ...prev,
+            verification_agent: {
+              agent: 'verification_agent',
+              state: event.event === 'verification_agent_completed' ? 'completed' : 'failed',
+              progress: 100,
+              activity: event.message,
+              timestamp: event.timestamp,
+            },
+          }))
+        } else if (
+          event.event === 'consistency_agent_started' ||
+          event.event === 'consistency_agent_progress'
+        ) {
+          setLatest((prev) => ({
+            ...prev,
+            consistency_agent: {
+              agent: 'consistency_agent',
+              state: 'running',
+              progress: null,
+              activity: event.message,
+              timestamp: event.timestamp,
+            },
+          }))
+        } else if (
+          event.event === 'consistency_agent_completed' ||
+          event.event === 'consistency_agent_failed'
+        ) {
+          setLatest((prev) => ({
+            ...prev,
+            consistency_agent: {
+              agent: 'consistency_agent',
+              state: event.event === 'consistency_agent_completed' ? 'completed' : 'failed',
+              progress: 100,
               activity: event.message,
               timestamp: event.timestamp,
             },
@@ -146,6 +222,8 @@ export function useAgentEvents(id: string) {
           void queryClient.invalidateQueries({ queryKey: ['claims', id] })
           void queryClient.invalidateQueries({ queryKey: ['evidence', id] })
           void queryClient.invalidateQueries({ queryKey: ['research', id] })
+          void queryClient.invalidateQueries({ queryKey: ['consistency', id] })
+          void queryClient.invalidateQueries({ queryKey: ['red-flags', id] })
         }
       } catch {
         // Ignore malformed event payloads; a later valid event may still arrive.

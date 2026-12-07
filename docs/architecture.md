@@ -10,6 +10,7 @@ PDF/PPTX
   -> Six bounded research specialists in parallel
   -> Exact-source quote and URL validation
   -> Persist tasks, sources, findings and progress events
+  -> Verification Analyst over stored evidence
   -> Terminal status and `done` event in one database transaction
 ```
 
@@ -25,6 +26,80 @@ duration, queries, source fetches, model calls and HTTP response bytes. It store
 task status transitions independently so partial provider or model failures do
 not erase completed findings. On startup, analyses left running and their queued
 or running research tasks are marked failed.
+
+## Verification pipeline
+
+Verification runs after research and before analysis completion. It starts only
+when every task is terminal: `evidence_found`, `no_relevant_evidence`,
+`provider_unavailable`, `research_failed`, `not_researchable`, or
+`budget_exhausted`. `queued` and `running` are nonterminal, and each claim must
+have exactly one terminal task. The same terminal set is used by the research
+API and verifier.
+
+The Verification Analyst loads claims, tasks, findings and the corresponding
+stored source content. It does not call research providers, rewrite claims or
+modify findings. The existing model router is used only for per-finding
+interpretation and the optional contradiction critic. Arithmetic, numeric
+comparison, verdict rules and confidence remain deterministic code. Source text,
+deck text and rationales remain untrusted data.
+
+Tasks with no usable evidence, provider failure, research failure or
+unsupported researchability still produce `unverifiable` results with a
+research-status-specific reason. A provider problem cannot produce
+`contradicted`. Claims run with `research_max_concurrency` bounded workers and a
+per-claim timeout from `research_task_timeout_seconds`; an individual failure
+does not stop other claims. Failed claims keep null effective status and
+confidence and record a safe error. `needs_review` does not block the run.
+
+The effective verdict is stored in nullable `analysis_claims.status` and
+`analysis_claims.confidence`; the auditable result, evidence IDs, verdict source,
+critic output and verifier trace are stored in `verification_results`. A
+verification-only rerun replaces the prior result and does not rerun research.
+A research rerun clears prior verification output because it changes the
+evidence basis, then verifies the refreshed evidence. If all claims fail,
+verification metadata reports `failed` rather than success. On startup, an
+interrupted verification is recorded on unprocessed claims and in the event
+stream before the analysis is marked failed.
+
+## Consistency detection and red flags
+
+The Consistency Analyst runs after the Verification Analyst reaches a terminal
+summary. It reads the stored claims, research findings and verification results;
+it does not call research providers, modify claims, findings or verifier
+outcomes, or make investment decisions.
+
+Numeric claim pairs are compared only when the stored metric hints/categories
+indicate a plausible relationship. The existing Decimal numeric utilities check
+period, currency and unit compatibility before determining a mismatch. Different
+or unspecified reporting periods, currencies and incompatible units are not
+treated as contradictions. When a numeric mismatch needs semantic metric or
+scope matching, the existing model router returns only schema-validated
+relationship booleans. A separate bounded comparison identifies conflicting
+dates only when claims describe the same milestone. Numeric comparison and
+red-flag construction remain deterministic.
+
+`consistency_runs` stores the latest stage status, timestamps, counts and any
+safe error. `consistency_findings` stores stable IDs, category, severity,
+reasoning, confidence, claim/result/finding IDs, exact evidence references and
+a recommended human review action. Before persistence, every referenced claim,
+verification result, finding, source URL and excerpt is checked against the
+same analysis. Reruns replace the previous run's findings; successful checks
+are persisted independently so one failed comparison does not erase other
+results.
+
+An inconsistent figure or a persisted `contradicted`/`needs_review` verification
+can create a red flag. An `unverifiable` material claim or an unresolved
+semantic comparison can instead create a low-severity coverage warning.
+Missing evidence is not evidence of contradiction, and an unsupported claim is
+never automatically described as fraudulent or misleading. Confidence describes
+confidence that the detected inconsistency or coverage limitation is present,
+not the truth of an investment claim.
+
+The read-only endpoints are `GET /api/analyses/{id}/consistency` and
+`GET /api/analyses/{id}/red-flags`; both return 404 for an unknown analysis.
+Consistency progress uses the existing ordered `AnalysisEvent` and SSE
+mechanism. If startup finds an interrupted consistency run, it marks that stage
+`interrupted` and records its failure event before the analysis terminal event.
 
 ## Research sources and grounding
 
@@ -74,8 +149,10 @@ when the dependency is upgraded.
 SQLite tables `research_tasks`, `sources` and `research_findings` augment the
 existing analysis, claim and event tables without changing their stored
 categories. Research tasks are keyed by analysis and a deterministic dedupe key;
-source snapshots are deduplicated by normalized URL. Rerunning a failed analysis
-recreates task/finding state and keeps the existing source cache.
+source snapshots are deduplicated by normalized URL. `verification_results` is
+uniquely keyed by analysis and claim. Startup applies additive claim and event
+columns to existing databases. Rerunning a failed analysis recreates
+task/finding state and keeps the existing source cache.
 
 Research reads are exposed through:
 
@@ -84,8 +161,24 @@ Research reads are exposed through:
 - `GET /research/{analysis_id}/findings`
 - `GET /research/{analysis_id}/claims/{claim_id}/evidence`
 - `GET /research/{analysis_id}/findings/{finding_id}`
+- `POST /api/analyses/{analysis_id}/verify` (verification-only rerun)
+- `GET /api/analyses/{analysis_id}/verification`
+- `GET /api/analyses/{analysis_id}/claims` (alias of `/claims/{analysis_id}`)
+- `GET /api/analyses/{analysis_id}/consistency`
+- `GET /api/analyses/{analysis_id}/red-flags`
 
 `research_agents` SSE events report task starts/finishes and overall completion.
-The job execution and live event broker are in-process, not a durable queue.
-Persisted events can be replayed with `Last-Event-ID`; active work is marked
-failed after a process restart rather than resumed.
+The same persisted event table and SSE stream report
+`verification_agent_started`, `claim_verification_started`,
+`claim_verification_completed`, and verification-agent completion or failure.
+The same stream records consistency-agent start, comparison progress and
+completion or failure.
+Final analysis status and terminal `done` are committed in one transaction.
+Verification-only reruns clear prior run events before starting so replay does
+not stop at an old `done`. The job execution and live event broker are in-process,
+not a durable queue. Persisted events can be replayed with `Last-Event-ID`;
+active work is marked interrupted after a process restart rather than resumed.
+
+Pipeline validation uses the real graph, parser, database persistence and API
+with mocked model responses and research providers. No real model or research
+provider has been exercised.

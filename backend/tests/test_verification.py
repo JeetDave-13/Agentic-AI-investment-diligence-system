@@ -29,6 +29,131 @@ from app.services.verification_persistence import (
     get_verification_result,
     persist_verification_result,
 )
+from app.services import verification_runner
+from app.schemas.verification import VerificationCheckTrace
+
+
+@pytest.mark.parametrize(
+    ("failed_claim_ids", "expected_status", "expected_verified"),
+    [
+        ({"claim-1"}, "partial", 1),
+        ({"claim-1", "claim-2"}, "failed", 0),
+    ],
+)
+def test_verification_runner_isolates_claim_failures_and_replaces_results(
+    monkeypatch,
+    failed_claim_ids,
+    expected_status,
+    expected_verified,
+):
+    async def run_test():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        async with engine.begin() as database_connection:
+            await database_connection.run_sync(Base.metadata.create_all)
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+        async with session_factory.begin() as session:
+            analysis = AnalysisRun(
+                company_name="TestCo",
+                filename="deck.pdf",
+                stored_path="deck.pdf",
+                status="completed",
+            )
+            session.add(analysis)
+            await session.flush()
+            analysis_id = analysis.id
+            for index in (1, 2):
+                claim_id = f"claim-{index}"
+                session.add(
+                    ClaimRecord(
+                        analysis_id=analysis_id,
+                        claim_id=claim_id,
+                        claim_text=f"TestCo claim {index}.",
+                        category="other",
+                        slide_number=index,
+                        exact_quote=f"TestCo claim {index}.",
+                    )
+                )
+                session.add(
+                    ResearchTaskRecord(
+                        analysis_id=analysis_id,
+                        claim_id=claim_id,
+                        agent="not_researchable",
+                        status="no_relevant_evidence",
+                        entity="TestCo",
+                        claim_type="factual",
+                        dedupe_key=f"task-{index}",
+                    )
+                )
+
+        async def fake_verify(claim, findings, research_status, **kwargs):
+            del findings, research_status, kwargs
+            if claim.claim_id in failed_claim_ids:
+                raise ValueError("private provider details")
+            return VerificationResult(
+                claim_id=claim.claim_id,
+                status="unverifiable",
+                confidence=0.25,
+                rationale="No relevant evidence was stored.",
+                check_trace=VerificationCheckTrace(
+                    rules_fired=["no_relevant_evidence"],
+                ),
+            )
+
+        monkeypatch.setattr(verification_runner, "verify_claim", fake_verify)
+        coordinator = verification_runner.VerificationCoordinator(
+            settings=Settings(
+                _env_file=None,
+                research_max_concurrency=2,
+                research_task_timeout_seconds=3,
+            ),
+            session_factory=session_factory,
+        )
+        first_summary, first_events = await coordinator.run(analysis_id)
+        assert first_summary.status == expected_status
+        assert first_summary.verified == expected_verified
+        assert first_summary.failed == len(failed_claim_ids)
+        assert first_summary.pending == 0
+        assert first_events[0].event == "verification_agent_started"
+        assert first_events[-1].event == (
+            "verification_agent_failed"
+            if expected_status == "failed"
+            else "verification_agent_completed"
+        )
+
+        await coordinator.run(analysis_id)
+        async with session_factory() as session:
+            claims = list(
+                await session.scalars(
+                    select(ClaimRecord)
+                    .where(ClaimRecord.analysis_id == analysis_id)
+                    .order_by(ClaimRecord.claim_id)
+                )
+            )
+            results = list(
+                await session.scalars(
+                    select(VerificationResultRecord).where(
+                        VerificationResultRecord.analysis_id == analysis_id
+                    )
+                )
+            )
+        assert len(results) == expected_verified
+        assert sum(claim.status is not None for claim in claims) == expected_verified
+        assert sum(claim.verification_error is not None for claim in claims) == len(
+            failed_claim_ids
+        )
+        assert all(
+            claim.status is None and claim.confidence is None
+            for claim in claims
+            if claim.verification_error is not None
+        )
+        await engine.dispose()
+
+    asyncio.run(run_test())
 
 
 def test_verification_configuration_loads_from_existing_settings():

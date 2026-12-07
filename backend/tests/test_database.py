@@ -1,5 +1,5 @@
 import asyncio
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.database import connection
@@ -8,6 +8,7 @@ from app.database.models import (
     AnalysisRun,
     Base,
     ClaimRecord,
+    ConsistencyRunRecord,
     PitchDocument,
     ResearchTaskRecord,
 )
@@ -31,6 +32,8 @@ async def _test_database_initialization_and_relationship(tmp_path):
         "research_tasks",
         "research_findings",
         "sources",
+        "consistency_runs",
+        "consistency_findings",
     }
     assert expected_tables <= set(tables)
     assert expected_tables <= set(Base.metadata.tables)
@@ -127,3 +130,198 @@ async def _test_running_analysis_is_failed_on_startup(tmp_path, monkeypatch):
 
 def test_running_analysis_is_failed_on_startup(tmp_path, monkeypatch):
     asyncio.run(_test_running_analysis_is_failed_on_startup(tmp_path, monkeypatch))
+
+
+async def _test_verification_interruption_is_recorded_on_startup(tmp_path, monkeypatch):
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{tmp_path / 'verification-interrupted.db'}",
+    )
+    SessionLocal = async_sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(connection, "engine", engine)
+    monkeypatch.setattr(connection, "AsyncSessionLocal", SessionLocal)
+
+    async with engine.begin() as database_connection:
+        await database_connection.run_sync(Base.metadata.create_all)
+    async with SessionLocal.begin() as session:
+        analysis = AnalysisRun(
+            company_name="Interrupted",
+            filename="deck.pdf",
+            stored_path="deck.pdf",
+            status="running",
+        )
+        session.add(analysis)
+        await session.flush()
+        claim = ClaimRecord(
+            analysis_id=analysis.id,
+            claim_id="interrupted-claim",
+            claim_text="A claim.",
+            category="traction",
+            slide_number=1,
+            exact_quote="A claim.",
+        )
+        session.add(claim)
+        session.add(
+            ResearchTaskRecord(
+                analysis_id=analysis.id,
+                claim_id=claim.claim_id,
+                agent="traction",
+                status="evidence_found",
+                entity="Interrupted",
+                claim_type="factual",
+                dedupe_key="interrupted-verification-task",
+            )
+        )
+        session.add(
+            AnalysisEvent(
+                analysis_id=analysis.id,
+                event="verification_agent_started",
+                status="running",
+                message="Verification started.",
+                sequence=1,
+                agent="verification_agent",
+            )
+        )
+        analysis_id = analysis.id
+
+    await connection.init_database()
+
+    async with SessionLocal() as session:
+        analysis = await session.get(AnalysisRun, analysis_id)
+        claim = await session.scalar(
+            select(ClaimRecord).where(
+                ClaimRecord.analysis_id == analysis_id,
+                ClaimRecord.claim_id == "interrupted-claim",
+            )
+        )
+        events = list(
+            await session.scalars(
+                select(AnalysisEvent)
+                .where(AnalysisEvent.analysis_id == analysis_id)
+                .order_by(AnalysisEvent.sequence)
+            )
+        )
+        assert analysis.status == "failed"
+        assert [event.event for event in events] == [
+            "verification_agent_started",
+            "verification_agent_failed",
+            "analysis_failed",
+        ]
+        assert events[-2].agent == "verification_agent"
+        assert claim.status is None
+        assert claim.confidence is None
+        assert "interrupted" in claim.verification_error.lower()
+    await engine.dispose()
+
+
+def test_verification_interruption_is_recorded_on_startup(tmp_path, monkeypatch):
+    asyncio.run(
+        _test_verification_interruption_is_recorded_on_startup(tmp_path, monkeypatch)
+    )
+
+
+async def _test_consistency_interruption_is_recorded_on_startup(tmp_path, monkeypatch):
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{tmp_path / 'consistency-interrupted.db'}",
+    )
+    SessionLocal = async_sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(connection, "engine", engine)
+    monkeypatch.setattr(connection, "AsyncSessionLocal", SessionLocal)
+
+    async with engine.begin() as database_connection:
+        await database_connection.run_sync(Base.metadata.create_all)
+    async with SessionLocal.begin() as session:
+        analysis = AnalysisRun(
+            company_name="Interrupted",
+            filename="deck.pdf",
+            stored_path="deck.pdf",
+            status="running",
+        )
+        session.add(analysis)
+        await session.flush()
+        run = ConsistencyRunRecord(
+            analysis_id=analysis.id,
+            status="running",
+            summary={},
+        )
+        session.add(run)
+        session.add(
+            AnalysisEvent(
+                analysis_id=analysis.id,
+                event="consistency_agent_started",
+                status="running",
+                message="Consistency started.",
+                sequence=1,
+                agent="consistency_agent",
+            )
+        )
+        await session.flush()
+        analysis_id = analysis.id
+        run_id = run.id
+
+    await connection.init_database()
+
+    async with SessionLocal() as session:
+        analysis = await session.get(AnalysisRun, analysis_id)
+        run = await session.get(ConsistencyRunRecord, run_id)
+        events = list(
+            await session.scalars(
+                select(AnalysisEvent)
+                .where(AnalysisEvent.analysis_id == analysis_id)
+                .order_by(AnalysisEvent.sequence)
+            )
+        )
+        assert analysis.status == "failed"
+        assert run.status == "interrupted"
+        assert run.finished_at is not None
+        assert [event.event for event in events] == [
+            "consistency_agent_started",
+            "consistency_agent_failed",
+            "analysis_failed",
+        ]
+    await engine.dispose()
+
+
+def test_consistency_interruption_is_recorded_on_startup(tmp_path, monkeypatch):
+    asyncio.run(
+        _test_consistency_interruption_is_recorded_on_startup(tmp_path, monkeypatch)
+    )
+
+
+async def _test_additive_verification_schema_upgrade():
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as database_connection:
+        await database_connection.execute(
+            text(
+                "CREATE TABLE analysis_claims ("
+                "id VARCHAR(36) PRIMARY KEY, analysis_id VARCHAR(36), "
+                "claim_id VARCHAR(100), claim_text TEXT, category VARCHAR(40), "
+                "slide_number INTEGER, exact_quote TEXT, context TEXT)"
+            )
+        )
+        await database_connection.execute(
+            text(
+                "CREATE TABLE analysis_events ("
+                "id INTEGER PRIMARY KEY, analysis_id VARCHAR(36), event VARCHAR(40), "
+                "status VARCHAR(20), message TEXT, sequence INTEGER, timestamp DATETIME)"
+            )
+        )
+        await database_connection.run_sync(connection._ensure_integration_columns)
+        claim_columns = await database_connection.run_sync(
+            lambda sync_connection: {
+                column["name"]
+                for column in inspect(sync_connection).get_columns("analysis_claims")
+            }
+        )
+        event_columns = await database_connection.run_sync(
+            lambda sync_connection: {
+                column["name"]
+                for column in inspect(sync_connection).get_columns("analysis_events")
+            }
+        )
+    assert {"status", "confidence", "verification_error"} <= claim_columns
+    assert {"agent", "claim_id"} <= event_columns
+    await engine.dispose()
+
+
+def test_additive_verification_schema_upgrade():
+    asyncio.run(_test_additive_verification_schema_upgrade())

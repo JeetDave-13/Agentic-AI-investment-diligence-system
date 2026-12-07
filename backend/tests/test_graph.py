@@ -1,9 +1,12 @@
 import asyncio
 
 from app.graph import nodes
+from app.graph.events import create_progress_event
 from app.graph.workflow import run_analysis
 from app.schemas.claims import ClaimsExtractionResult, ExtractedClaim
 from app.schemas.deck import DeckContent, SlideContent
+from app.schemas.verification import VerificationSummary
+from app.schemas.consistency import ConsistencyRunSummary
 from app.services.deck_parser import DeckParseError
 
 
@@ -66,10 +69,89 @@ def install_mocks(monkeypatch, *, deck=None, parser_error=None, claims_error=Non
         async def run(self, *args, **kwargs):
             return []
 
+    class MockVerificationCoordinator:
+        async def run(self, analysis_id, *, prior_events=(), event_callback=None):
+            events = [
+                create_progress_event(
+                    analysis_id=analysis_id,
+                    event="verification_agent_started",
+                    status="running",
+                    message="Verification started.",
+                    sequence=len(prior_events) + 1,
+                    agent="verification_agent",
+                ),
+                create_progress_event(
+                    analysis_id=analysis_id,
+                    event="verification_agent_completed",
+                    status="completed",
+                    message="Verification completed.",
+                    sequence=len(prior_events) + 2,
+                    agent="verification_agent",
+                ),
+            ]
+            if event_callback is not None:
+                for event in events:
+                    await event_callback(event)
+            return (
+                VerificationSummary(
+                    status="completed",
+                    total_claims=1,
+                    verified=1,
+                    failed=0,
+                    pending=0,
+                    skipped=0,
+                    by_status={"supported": 1},
+                ),
+                events,
+            )
+
+    class MockConsistencyCoordinator:
+        async def run(
+            self,
+            analysis_id,
+            verification_summary,
+            *,
+            prior_events=(),
+            event_callback=None,
+        ):
+            assert verification_summary.status == "completed"
+            events = [
+                create_progress_event(
+                    analysis_id=analysis_id,
+                    event="consistency_agent_started",
+                    status="running",
+                    message="Consistency analysis started.",
+                    sequence=len(prior_events) + 1,
+                    agent="consistency_agent",
+                ),
+                create_progress_event(
+                    analysis_id=analysis_id,
+                    event="consistency_agent_completed",
+                    status="completed",
+                    message="Consistency analysis completed.",
+                    sequence=len(prior_events) + 2,
+                    agent="consistency_agent",
+                ),
+            ]
+            if event_callback is not None:
+                for event in events:
+                    await event_callback(event)
+            return ConsistencyRunSummary(status="completed"), events
+
     monkeypatch.setattr(
         nodes,
         "_create_research_coordinator",
         MockResearchCoordinator,
+    )
+    monkeypatch.setattr(
+        nodes,
+        "VerificationCoordinator",
+        MockVerificationCoordinator,
+    )
+    monkeypatch.setattr(
+        nodes,
+        "ConsistencyCoordinator",
+        MockConsistencyCoordinator,
     )
     return parser_calls, analyst
 
@@ -104,9 +186,14 @@ def test_successful_graph_execution_updates_state_and_event_order(monkeypatch):
         "parsing_completed",
         "claims_extraction_started",
         "claims_extraction_completed",
+        "verification_agent_started",
+        "verification_agent_completed",
+        "consistency_agent_started",
+        "consistency_agent_completed",
         "done",
     ]
-    assert [event.sequence for event in state["progress_events"]] == [1, 2, 3, 4, 5, 6]
+    assert state["consistency_summary"].status == "completed"
+    assert [event.sequence for event in state["progress_events"]] == list(range(1, 11))
     assert all(event.analysis_id == "analysis-123" for event in state["progress_events"])
     assert published_events == state["progress_events"]
 

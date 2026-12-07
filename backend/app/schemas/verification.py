@@ -14,6 +14,15 @@ VerificationStatus = Literal[
 ]
 VerdictSource = Literal["system", "analyst"]
 NumericComparisonStatus = Literal["match", "mismatch", "not_comparable"]
+VerificationRunStatus = Literal[
+    "not_started",
+    "running",
+    "completed",
+    "partial",
+    "failed",
+    "skipped",
+    "incomplete",
+]
 
 
 class VerificationClaim(BaseModel):
@@ -140,6 +149,41 @@ class VerificationResult(BaseModel):
     verdict_source: VerdictSource = "system"
     needs_human_review_reason: str | None = None
     check_trace: VerificationCheckTrace
+
+
+class VerificationClaimOut(BaseModel):
+    claim_id: str
+    status: VerificationStatus | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    rationale: str | None = None
+    evidence_ids: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+    verdict_source: VerdictSource | None = None
+    needs_human_review_reason: str | None = None
+    critic_output: CriticTrace | None = None
+    check_trace: VerificationCheckTrace | None = None
+    verification_error: str | None = None
+
+
+class VerificationSummary(BaseModel):
+    status: VerificationRunStatus
+    total_claims: int = Field(ge=0)
+    verified: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    pending: int = Field(ge=0)
+    skipped: int = Field(ge=0)
+    by_status: dict[VerificationStatus, int]
+
+
+class VerificationResponse(BaseModel):
+    analysis_id: str
+    summary: VerificationSummary
+    claims: list[VerificationClaimOut]
+
+
+class VerificationAccepted(BaseModel):
+    analysis_id: str
+    status: Literal["running"]
 
 
 class NumericValue(BaseModel):

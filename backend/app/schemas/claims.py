@@ -46,8 +46,18 @@ class ClaimsExtractionResult(BaseModel):
         return self
 
 
+class ClaimResponse(ExtractedClaim):
+    status: Literal[
+        "supported",
+        "contradicted",
+        "unverifiable",
+        "needs_review",
+    ] | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+
 class ClaimsResponse(BaseModel):
     analysis_id: str
     status: AnalysisStatus
     total_claims: int = Field(ge=0)
-    claims: list[ExtractedClaim]
+    claims: list[ClaimResponse]

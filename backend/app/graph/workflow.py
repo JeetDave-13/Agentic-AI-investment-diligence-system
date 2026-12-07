@@ -5,10 +5,12 @@ from langgraph.graph import END, START, StateGraph
 from app.graph.events import ProgressEvent, create_progress_event
 from app.graph.nodes import (
     complete_analysis,
+    consistency_agent,
     extract_claims,
     handle_error,
     parse_document,
     research_agents,
+    verification_agent,
 )
 from app.graph.state import InvestmentAnalysisState
 from app.schemas.claims import ClaimsExtractionResult
@@ -26,7 +28,7 @@ def build_workflow(
         Callable[[ClaimsExtractionResult], Awaitable[None]] | None
     ) = None,
 ):
-    """Build the in-memory parse, extract, and research graph."""
+    """Build the parse, research, verification, and consistency graph."""
     graph = StateGraph(InvestmentAnalysisState)
 
     async def run_research(state: InvestmentAnalysisState):
@@ -36,9 +38,17 @@ def build_workflow(
             claims_ready_callback,
         )
 
+    async def run_verification(state: InvestmentAnalysisState):
+        return await verification_agent(state, event_callback)
+
+    async def run_consistency(state: InvestmentAnalysisState):
+        return await consistency_agent(state, event_callback)
+
     graph.add_node("parse_document", parse_document)
     graph.add_node("extract_claims", extract_claims)
     graph.add_node("research_agents", run_research)
+    graph.add_node("verification_agent", run_verification)
+    graph.add_node("consistency_agent", run_consistency)
     graph.add_node("complete_analysis", complete_analysis)
     graph.add_node("handle_error", handle_error)
 
@@ -55,6 +65,16 @@ def build_workflow(
     )
     graph.add_conditional_edges(
         "research_agents",
+        _route_after_step,
+        {"continue": "verification_agent", "handle_error": "handle_error"},
+    )
+    graph.add_conditional_edges(
+        "verification_agent",
+        _route_after_step,
+        {"continue": "consistency_agent", "handle_error": "handle_error"},
+    )
+    graph.add_conditional_edges(
+        "consistency_agent",
         _route_after_step,
         {"continue": "complete_analysis", "handle_error": "handle_error"},
     )
@@ -86,6 +106,8 @@ async def run_analysis(
         "claims": None,
         "current_step": "starting",
         "status": "running",
+        "verification_summary": None,
+        "consistency_summary": None,
         "errors": [],
         "progress_events": [started],
     }

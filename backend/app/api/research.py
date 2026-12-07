@@ -16,17 +16,10 @@ from app.schemas.research import (
     ResearchFindingOut,
     ResearchStatusCounts,
     ResearchTaskOut,
+    TERMINAL_RESEARCH_TASK_STATUSES,
 )
 
 router = APIRouter(prefix="/research", tags=["research"])
-_TERMINAL_TASK_STATUSES = {
-    "evidence_found",
-    "no_relevant_evidence",
-    "provider_unavailable",
-    "research_failed",
-    "not_researchable",
-    "budget_exhausted",
-}
 
 
 async def _require_analysis(session: AsyncSession, analysis_id: str) -> AnalysisRun:
@@ -82,7 +75,10 @@ async def get_research_analysis(
         status = "failed"
     elif not tasks:
         status = "not_started"
-    elif any(task_status not in _TERMINAL_TASK_STATUSES for task_status in statuses):
+    elif any(
+        task_status not in TERMINAL_RESEARCH_TASK_STATUSES
+        for task_status in statuses
+    ):
         status = "running"
     elif any(
         task_status in {"provider_unavailable", "research_failed", "not_researchable", "budget_exhausted"}
@@ -96,7 +92,8 @@ async def get_research_analysis(
         status=status,
         total_tasks=len(tasks),
         completed_tasks=sum(
-            task_status in _TERMINAL_TASK_STATUSES for task_status in statuses
+            task_status in TERMINAL_RESEARCH_TASK_STATUSES
+            for task_status in statuses
         ),
         counts=counts,
         findings=findings,

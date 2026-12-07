@@ -26,6 +26,16 @@ ResearchStatus = Literal[
     "not_researchable",
     "budget_exhausted",
 ]
+TERMINAL_RESEARCH_TASK_STATUSES = frozenset(
+    {
+        "evidence_found",
+        "no_relevant_evidence",
+        "provider_unavailable",
+        "research_failed",
+        "not_researchable",
+        "budget_exhausted",
+    }
+)
 
 
 class ResearchTaskMetadata(BaseModel):

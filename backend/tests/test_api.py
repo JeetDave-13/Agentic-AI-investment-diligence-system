@@ -164,11 +164,13 @@ def test_end_to_end_pipeline_persists_research_evidence_and_done(tmp_path, monke
     from app.graph import workflow
     from app.agents.claims_analyst import ClaimsAnalystAgent
     from app.services.research_runner import ResearchCoordinator
+    from app.services import verification_runner
     from app.tools.research_provider import ResearchProvider
     from app.schemas.research import (
         ResearchProviderResult,
         ResearchFindingBatch,
     )
+    from app.schemas.verification import FindingInterpretation
 
     class PipelineResearchProvider(ResearchProvider):
         name = "pipeline_mock"
@@ -199,19 +201,30 @@ def test_end_to_end_pipeline_persists_research_evidence_and_done(tmp_path, monke
 
     class PipelineModelRouter:
         async def complete_json(self, system, prompt, Schema):
-            del system, prompt
-            assert Schema is ResearchFindingBatch
-            return ResearchFindingBatch(
-                findings=[
-                    {
-                        "finding_summary": "The report confirms 120 clinics.",
-                        "evidence_text": "Northstar serves 120 clinics.",
-                        "stance": "supports",
-                        "stance_rationale": "The clinic count is stated directly.",
-                        "source_url": "https://northstar.example/report",
-                        "relevance": 0.95,
-                    }
-                ]
+            del system
+            if Schema is ResearchFindingBatch:
+                return ResearchFindingBatch(
+                    findings=[
+                        {
+                            "finding_summary": "The report confirms 120 clinics.",
+                            "evidence_text": "Northstar serves 120 clinics.",
+                            "stance": "supports",
+                            "stance_rationale": "The clinic count is stated directly.",
+                            "source_url": "https://northstar.example/report",
+                            "relevance": 0.95,
+                        }
+                    ]
+                )
+            assert Schema is FindingInterpretation
+            import re
+
+            finding_id = re.search(r"'finding_id': '([^']+)'", prompt).group(1)
+            return FindingInterpretation(
+                finding_id=finding_id,
+                directness=1,
+                entity_matches=True,
+                period_matches=True,
+                rationale="The stored evidence directly addresses the claim.",
             )
 
     async def mock_extract_claims(state):
@@ -248,6 +261,11 @@ def test_end_to_end_pipeline_persists_research_evidence_and_done(tmp_path, monke
     with _client(tmp_path, monkeypatch) as client:
         provider = PipelineResearchProvider()
         research_router = PipelineModelRouter()
+        monkeypatch.setattr(
+            verification_runner,
+            "ModelRouter",
+            lambda **_kwargs: research_router,
+        )
         settings = Settings(
             research_provider_order=["pipeline_mock"],
             research_cache_enabled=False,

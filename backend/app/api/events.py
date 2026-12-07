@@ -71,6 +71,8 @@ async def stream_analysis_events(
                     message=record.message,
                     sequence=record.sequence,
                     timestamp=record.timestamp,
+                    agent=record.agent,
+                    claim_id=record.claim_id,
                 )
                 yield _format_sse(event)
                 last_sequence = event.sequence

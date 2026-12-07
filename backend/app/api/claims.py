@@ -6,11 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.connection import get_session
 from app.database.models import AnalysisRun, ClaimRecord
-from app.schemas.claims import ClaimsResponse, ExtractedClaim
+from app.schemas.claims import ClaimResponse, ClaimsResponse
 
 router = APIRouter(tags=["claims"])
 
 
+@router.get("/api/analyses/{analysis_id}/claims", response_model=ClaimsResponse)
 @router.get("/claims/{analysis_id}", response_model=ClaimsResponse)
 async def get_analysis_claims(
     analysis_id: str,
@@ -26,13 +27,15 @@ async def get_analysis_claims(
         .order_by(ClaimRecord.slide_number, ClaimRecord.claim_id)
     )
     claims = [
-        ExtractedClaim(
+        ClaimResponse(
             claim_id=row.claim_id,
             claim_text=row.claim_text,
             category=row.category,
             slide_number=row.slide_number,
             exact_quote=row.exact_quote,
             context=row.context,
+            status=row.status,
+            confidence=row.confidence,
         )
         for row in result
     ]

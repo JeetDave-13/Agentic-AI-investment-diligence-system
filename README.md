@@ -1,6 +1,6 @@
 # Venture Mind-AI Investment Intelligence System 
 
-AI-powered due diligence for startup pitch decks. The platform extracts verifiable claims from a deck, researches evidence in parallel, verifies each claim, rates source credibility and produces a citation-backed investment memo. It supports analysts. It does not make investment decisions.
+AI-powered due diligence support for startup pitch decks. The platform extracts verifiable claims from a deck, researches evidence in parallel and verifies each claim. It supports analysts and does not make investment decisions. Investment memo generation is pending.
 
 ## Project Overview
 
@@ -12,7 +12,7 @@ This system supports human decision-making. It does not decide whether an invest
 
 Manual pitch-deck due diligence requires collecting, categorizing, researching and comparing many claims. Investment Intelligence will automate this process while clearly preserving uncertainty, source citations and missing evidence.
 
-The current backend includes document parsing, claim extraction, model routing, bounded public-source research, evidence persistence and API access. Evidence is not a final verification or investment recommendation; independent claim verification and memo generation remain future phases.
+The current backend includes document parsing, claim extraction, model routing, bounded public-source research, stored-evidence verification and API access. It supports human review and is not an investment recommendation.
 
 ## Current Development Status
 
@@ -24,19 +24,25 @@ The current backend includes document parsing, claim extraction, model routing, 
 | Centralized async model router: Gemini, Groq, Ollama | Implemented and tested |
 | Disk response cache with TTL and SHA-256 keys | Implemented and tested |
 | Claims Analyst: structured claim extraction | Implemented and tested |
-| LangGraph parse-and-claims workflow | Implemented and tested |
+| LangGraph analysis, research and verification workflow | Implemented and tested |
 | FastAPI upload, persisted claims and SSE progress | Implemented and tested |
 | Six specialist research agents and evidence endpoints | Implemented and tested with mocked sources |
-| Verification foundations (configuration, evaluator, numeric comparison and audit storage) | Implemented and tested; not connected to analysis execution |
-| Independent verification in the analysis pipeline and investment memo | Pending |
+| Verification Analyst (stored evidence, deterministic verdicts and audit storage) | Runs after research; tested with mocked model responses and research providers |
+| Consistency Detection and Red Flag Analysis | Runs after verification; compares stored claim figures and verifier outcomes for analyst review |
+| Verification-only reruns and persisted verification API | Implemented |
+| Investment memo generation | Pending |
 
 Screens that depend on pending endpoints show an explicit "not available yet" state. A clearly labelled development preview with sample data (a fictional company) can be opened from those states or from the empty dashboard. No sample data is ever mixed with live data.
 
-Analysis execution uses FastAPI in-process background tasks. Status, claims, research tasks, findings, sources and progress events are persisted to SQLite; SSE uses a bounded in-process live broker and replays persisted events after reconnects. A process restart marks analyses and active research tasks as failed. Jobs are not durable across process restarts and there is no worker queue. Direct graph execution remains in-memory and does not support checkpoint/resume. PDF/PPTX extraction includes text, tables, grouped PowerPoint shapes, and speaker notes; scanned or image-only documents fail with a clear OCR-not-supported error.
+Analysis execution uses FastAPI in-process background tasks. Status, claims, research tasks, findings, sources, verification results and progress events are persisted to SQLite; SSE uses a bounded in-process live broker and replays persisted events after reconnects. A process restart marks active runs interrupted. Jobs are not durable across process restarts and there is no worker queue. Direct graph execution remains in-memory and does not support checkpoint/resume. PDF/PPTX extraction includes text, tables, grouped PowerPoint shapes, and speaker notes; scanned or image-only documents fail with a clear OCR-not-supported error.
 
 Research routes claim categories to six specialists (market, financial, traction, product/technology, competition and team). Existing stored categories are preserved; `market_size` routes to market, `financials` to financial, and `other` is recorded as not researchable. Research is bounded by task, time, query, fetch, model-call, response-size and concurrency settings. Findings are retained only when their quoted evidence is an exact substring of retrieved source content and their URL matches a retrieved source. Forecasts are marked forward-looking and include an explicit limitation.
 
-Verification foundations evaluate only supplied stored findings. Model output is limited to per-finding directness, entity and period interpretation; verdict rules and confidence are deterministic. Numeric comparison uses `Decimal` normalization and configured tolerances. Same-registrable-domain, linked and copied-excerpt sources are grouped for independence, using the bundled Public Suffix List with private suffixes enabled. Runtime suffix-list downloads are disabled; the bundled list is frozen at the installed `tldextract` release and refreshes only when that dependency is upgraded. An optional critic can downgrade a contradicted result to human review, but cannot upgrade a result; verifier and critic outputs can be persisted against the original analysis/claim pair. These foundations are not yet invoked by the LangGraph analysis runner and have no verification API endpoint, so an uploaded analysis does not currently receive a verification result.
+Verification runs after every research task reaches a terminal status. It reads only persisted claims, findings and source snapshots; it does not perform new research or change original claim text or evidence. Model output is limited to per-finding interpretation and the optional contradiction critic through the existing model router. Arithmetic, verdicts and confidence are computed by code. A claim-level failure leaves its effective status and confidence null and records a safe error; the run continues for other claims. A `needs_review` result does not pause the run. Verification-only reruns are available without rerunning research.
+
+Numeric comparison uses `Decimal` normalization and configured tolerances. Same-registrable-domain, linked and copied-excerpt sources are grouped for independence, using the bundled Public Suffix List with private suffixes enabled. Runtime suffix-list downloads are disabled; the bundled list is frozen at the installed `tldextract` release and refreshes only when that dependency is upgraded. An optional critic can downgrade a contradicted result to human review, but cannot upgrade a result. Verification output is persisted against the original analysis/claim pair. Validation has used mocked model responses and research providers; no real model or provider has been exercised.
+
+Consistency Detection runs after verification and uses only persisted claims, findings, and verification results. It applies the existing numeric normalization rules, checks reporting period, currency, unit, metric, and scope before comparing figures, and uses the existing model router only to classify ambiguous metric or milestone relationships. Red flags and coverage warnings cite stored deck claims or research findings. Missing evidence is reported as a coverage limitation, never as proof that a claim is false. These findings support human review and do not label claims fraudulent or make investment decisions.
 
 ## Backend Technology Stack
 
@@ -44,7 +50,7 @@ The implemented backend currently uses:
 
 - Python 3.11+
 - FastAPI
-- LangGraph for parse-and-claims orchestration
+- LangGraph for analysis, research and verification orchestration
 - Pydantic 2 and Pydantic Settings
 - SQLAlchemy 2.0 with an async engine
 - SQLite with the `aiosqlite` driver
@@ -54,7 +60,7 @@ The implemented backend currently uses:
 - httpx and PyYAML for bounded source retrieval and credibility rules
 - React, Vite and TypeScript for the existing frontend
 
-Later phases may add ChromaDB, MCP tools, Langfuse, independent verification and report generation.
+Later phases may add ChromaDB, MCP tools, Langfuse and investment memo generation.
 
 ## High-Level Architecture
 
@@ -65,10 +71,11 @@ Pitch deck upload
   -> Specialized research agents
   -> Evidence aggregation
   -> Verification
+  -> Consistency checks and red flags
   -> Human-readable investment memo
 ```
 
-The implemented agent flow includes the Claims Analyst and six category-focused research specialists. Verification foundations exist but are not executed by the current agent flow; memo writing is also pending. The interface labels those agents "Not run in this version".
+The implemented agent flow includes the Claims Analyst, six category-focused research specialists, the Verification Analyst and Consistency Analyst. Memo writing is still pending and remains labeled "Not run in this version".
 
 ## Structure
 
@@ -174,8 +181,14 @@ Design tokens live in `src/index.css` (CSS variables) and `tailwind.config.js`. 
 | `POST /analysis` (multipart: `file`, optional `company_name`) | Implemented. PDF/PPTX validation, configurable size limit, queued in-process analysis |
 | `POST /api/analyses` (multipart: `company_name`, `context`, `file`) | Implemented. Creates an analysis-history entry and starts claim extraction |
 | `GET /claims/{analysis_id}` | Implemented. Returns persisted claims, exact quotes, slide numbers, and analysis status |
+| `GET /api/analyses/{id}/claims` | Implemented alias; returns effective verification status and confidence when available |
+| `POST /api/analyses/{id}/verify` | Implemented. Verification-only rerun; requires terminal research for every claim |
+| `GET /api/analyses/{id}/verification` | Implemented. Persisted verdicts, evidence references, critic trace, errors and summary counts |
+| `GET /api/analyses/{id}/consistency` | Implemented. Persisted consistency findings, evidence references, and run summary |
+| `GET /api/analyses/{id}/red-flags` | Implemented. Human-review flags from the latest consistency run |
 | `GET /events/{analysis_id}` | Implemented. Persisted SSE progress events; reconnect with `Last-Event-ID`; terminal `done` event |
 | `POST /api/analyses/{id}/rerun` | Implemented for failed analyses; clears the previous run's claims/events and queues a fresh run |
+| `POST /api/analyses/{id}/research` | Implemented. Refreshes research for existing claims, then verifies and checks consistency |
 | `GET /research/{analysis_id}` | Implemented. Research summary, counts, status and findings |
 | `GET /research/{analysis_id}/tasks` | Implemented. Per-claim specialist task status and budgets |
 | `GET /research/{analysis_id}/findings` | Implemented. Grounded evidence findings |
@@ -183,7 +196,7 @@ Design tokens live in `src/index.css` (CSS variables) and `tailwind.config.js`. 
 | `GET /research/{analysis_id}/findings/{finding_id}` | Implemented. One finding |
 | `GET /api/analyses/{id}/memo` | Pending |
 
-The frontend displays each claim's exact source quote, and groups evidence as supporting, contradicting or neutral. Verification and memo agents are explicitly labeled "Not run in this version".
+The frontend displays each claim's exact source quote and effective verification status, and groups evidence as supporting, contradicting or neutral. Memo writing remains labeled "Not run in this version".
 
 ### Research providers and safety
 

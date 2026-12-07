@@ -81,7 +81,15 @@ function Pipeline({ id, company, filename, uploaded, status }: { id: string; com
           const state: AgentState = ev?.state ?? 'pending'
           const { label, cls, Icon } = STATE[state]
           const pct = ev?.progress
-          const activity = ev?.activity ?? (agent === 'claims_analyst' ? 'Waiting for extraction to start.' : 'Not run in this version')
+          const activity =
+            ev?.activity ??
+            (agent === 'claims_analyst'
+              ? 'Waiting for extraction to start.'
+              : agent === 'research_agents'
+                ? 'Waiting for claim extraction.'
+                : agent === 'verification_agent'
+                  ? 'Waiting for research to finish.'
+                  : 'Not run in this version')
           return (
             <li key={agent} className="grid gap-4 border-b border-line p-5 last:border-b-0 md:grid-cols-[2.5rem_1.2fr_2fr_9rem] md:items-center">
               <span className="font-mono text-sm text-accent">0{i + 1}</span>
@@ -106,7 +114,11 @@ function Pipeline({ id, company, filename, uploaded, status }: { id: string; com
                 <p className="mt-2 text-sm text-muted">{activity}</p>
               </div>
               <p className="font-mono text-xs text-faint md:text-right">
-                {agent !== 'claims_analyst' ? 'Not run in this version' : pct != null ? `${Math.round(pct)}%` : 'No progress data'}
+                {agent === 'memo_writer'
+                  ? 'Not run in this version'
+                  : pct != null
+                    ? `${Math.round(pct)}%`
+                    : 'No progress data'}
               </p>
             </li>
           )

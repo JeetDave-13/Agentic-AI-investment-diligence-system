@@ -12,6 +12,8 @@ from app.database.models import (
 from app.graph.events import ProgressEvent, create_progress_event
 from app.graph.workflow import run_analysis
 from app.services.event_broker import event_broker
+from app.services.verification_runner import VerificationCoordinator
+from app.services.consistency_runner import ConsistencyCoordinator
 from app.schemas.claims import ClaimsExtractionResult, ExtractedClaim
 from app.services.research_runner import ResearchCoordinator
 
@@ -27,6 +29,8 @@ def _event_record(event: ProgressEvent) -> AnalysisEvent:
         message=event.message,
         sequence=event.sequence,
         timestamp=event.timestamp,
+        agent=event.agent,
+        claim_id=event.claim_id,
     )
 
 
@@ -163,7 +167,7 @@ async def execute_analysis(analysis_id: str, document_path: str) -> None:
 
 
 async def execute_research_rerun(analysis_id: str) -> None:
-    """Rerun only research for an existing set of persisted claims."""
+    """Rerun research for stored claims, then verify the refreshed evidence."""
     async with connection.AsyncSessionLocal() as session:
         analysis = await session.get(AnalysisRun, analysis_id)
         if analysis is None:
@@ -192,10 +196,13 @@ async def execute_research_rerun(analysis_id: str) -> None:
         ],
     )
     last_sequence = 0
+    progress_events: list[ProgressEvent] = []
+    verification_started = False
 
     async def publish_progress(event: ProgressEvent) -> None:
         nonlocal last_sequence
         last_sequence = max(last_sequence, event.sequence)
+        progress_events.append(event)
         async with connection.AsyncSessionLocal.begin() as session:
             session.add(_event_record(event))
         await event_broker.publish(event)
@@ -206,33 +213,186 @@ async def execute_research_rerun(analysis_id: str) -> None:
             claims,
             event_callback=publish_progress,
         )
-        async with connection.AsyncSessionLocal.begin() as session:
-            analysis = await session.get(AnalysisRun, analysis_id)
-            if analysis is not None:
-                analysis.status = "completed"
-
+        verification_started = True
+        verification_summary, _verification_events = await VerificationCoordinator().run(
+            analysis_id,
+            prior_events=progress_events,
+            event_callback=publish_progress,
+        )
+        await ConsistencyCoordinator().run(
+            analysis_id,
+            verification_summary,
+            prior_events=progress_events,
+            event_callback=publish_progress,
+        )
         done = create_progress_event(
             analysis_id=analysis_id,
             event="done",
             status="completed",
-            message="Research rerun completed.",
+            message="Research and verification rerun completed.",
             sequence=last_sequence + 1,
         )
         async with connection.AsyncSessionLocal.begin() as session:
+            analysis = await session.get(AnalysisRun, analysis_id)
+            if analysis is None:
+                raise RuntimeError("Analysis record disappeared during research rerun.")
+            analysis.status = "completed"
             session.add(_event_record(done))
         await event_broker.publish(done)
-    except Exception:
-        logger.exception("Research rerun %s could not be completed", analysis_id)
+    except Exception as exc:
+        logger.error(
+            "Research rerun %s could not be completed (%s)",
+            analysis_id,
+            type(exc).__name__,
+        )
+        verification_failure: ProgressEvent | None = None
         failed = create_progress_event(
             analysis_id=analysis_id,
             event="analysis_failed",
             status="failed",
             message="Research rerun could not be completed.",
             sequence=last_sequence + 1,
+            agent="verification_agent" if verification_started else None,
         )
         async with connection.AsyncSessionLocal.begin() as session:
             analysis = await session.get(AnalysisRun, analysis_id)
             if analysis is not None:
+                highest_sequence = (
+                    await session.scalar(
+                        select(func.max(AnalysisEvent.sequence)).where(
+                            AnalysisEvent.analysis_id == analysis_id
+                        )
+                    )
+                    or 0
+                )
+                if verification_started:
+                    verification_failure = create_progress_event(
+                        analysis_id=analysis_id,
+                        event="verification_agent_failed",
+                        status="failed",
+                        message="Verification could not be completed.",
+                        sequence=max(last_sequence, highest_sequence) + 1,
+                        agent="verification_agent",
+                    )
+                    failed = failed.model_copy(
+                        update={"sequence": verification_failure.sequence + 1}
+                    )
+                    session.add(_event_record(verification_failure))
+                else:
+                    failed = failed.model_copy(
+                        update={"sequence": max(last_sequence, highest_sequence) + 1}
+                    )
                 analysis.status = "failed"
             session.add(_event_record(failed))
+        if verification_failure is not None:
+            await event_broker.publish(verification_failure)
         await event_broker.publish(failed)
+
+
+async def execute_verification(analysis_id: str) -> None:
+    """Run verification only, against the research evidence already in storage."""
+    terminal_event: ProgressEvent | None = None
+    last_sequence = 0
+    progress_events: list[ProgressEvent] = []
+
+    async def publish_progress(event: ProgressEvent) -> None:
+        nonlocal terminal_event, last_sequence
+        last_sequence = max(last_sequence, event.sequence)
+        progress_events.append(event)
+        if event.event in _TERMINAL_EVENTS:
+            terminal_event = event
+            return
+        async with connection.AsyncSessionLocal.begin() as session:
+            session.add(_event_record(event))
+        await event_broker.publish(event)
+
+    try:
+        verification_summary, emitted = await VerificationCoordinator().run(
+            analysis_id,
+            event_callback=publish_progress,
+        )
+        await ConsistencyCoordinator().run(
+            analysis_id,
+            verification_summary,
+            prior_events=progress_events or emitted,
+            event_callback=publish_progress,
+        )
+        if terminal_event is None:
+            terminal_event = create_progress_event(
+                analysis_id=analysis_id,
+                event="done",
+                status="completed",
+                message="Verification run completed.",
+                sequence=max(
+                    last_sequence,
+                    max((event.sequence for event in emitted), default=0),
+                )
+                + 1,
+            )
+        async with connection.AsyncSessionLocal.begin() as session:
+            analysis = await session.get(AnalysisRun, analysis_id)
+            if analysis is None:
+                raise RuntimeError("Analysis record disappeared during verification.")
+            analysis.status = "completed"
+            session.add(_event_record(terminal_event))
+    except Exception as exc:
+        logger.error(
+            "Verification run %s could not be completed (%s)",
+            analysis_id,
+            type(exc).__name__,
+        )
+        highest_sequence = last_sequence
+        try:
+            async with connection.AsyncSessionLocal.begin() as session:
+                analysis = await session.get(AnalysisRun, analysis_id)
+                if analysis is not None:
+                    highest_sequence = max(
+                        highest_sequence,
+                        await session.scalar(
+                            select(func.max(AnalysisEvent.sequence)).where(
+                                AnalysisEvent.analysis_id == analysis_id
+                            )
+                        )
+                        or 0,
+                    )
+                    agent_failed = create_progress_event(
+                        analysis_id=analysis_id,
+                        event="verification_agent_failed",
+                        status="failed",
+                        message="Verification could not be completed.",
+                        sequence=highest_sequence + 1,
+                        agent="verification_agent",
+                    )
+                    terminal_event = create_progress_event(
+                        analysis_id=analysis_id,
+                        event="analysis_failed",
+                        status="failed",
+                        message="Verification could not be completed.",
+                        sequence=highest_sequence + 2,
+                        agent="verification_agent",
+                    )
+                    analysis.status = "failed"
+                    await session.execute(
+                        update(ClaimRecord)
+                        .where(
+                            ClaimRecord.analysis_id == analysis_id,
+                            ClaimRecord.status.is_(None),
+                            ClaimRecord.verification_error.is_(None),
+                        )
+                        .values(
+                            verification_error=(
+                                "Verification run could not be completed."
+                            )
+                        )
+                    )
+                    session.add(_event_record(agent_failed))
+                    session.add(_event_record(terminal_event))
+        except Exception as persistence_error:
+            logger.error(
+                "Could not persist verification failure for analysis %s (%s)",
+                analysis_id,
+                type(persistence_error).__name__,
+            )
+
+    if terminal_event is not None:
+        await event_broker.publish(terminal_event)

@@ -5,7 +5,6 @@ from typing import Any
 from app.agents.claims_analyst import ClaimsAnalystAgent, ClaimsExtractionError
 from app.graph.events import (
     ProgressEvent,
-    ProgressEvent,
     ProgressEventName,
     ProgressStatus,
     create_progress_event,
@@ -17,6 +16,8 @@ from app.services.deck_parser import (
     UnsupportedDocumentError,
     parse_deck,
 )
+from app.services.verification_runner import VerificationCoordinator
+from app.services.consistency_runner import ConsistencyCoordinator
 
 
 def _create_research_coordinator():
@@ -177,6 +178,41 @@ async def research_agents(
     return {
         "current_step": "research_agents",
         "status": "running",
+        "progress_events": events,
+    }
+
+
+async def verification_agent(
+    state: dict[str, Any],
+    event_callback: Callable[[ProgressEvent], Awaitable[None]] | None = None,
+) -> dict[str, Any]:
+    summary, events = await VerificationCoordinator().run(
+        state["analysis_id"],
+        prior_events=state.get("progress_events", []),
+        event_callback=event_callback,
+    )
+    return {
+        "current_step": "verification_agent",
+        "status": "running",
+        "verification_summary": summary,
+        "progress_events": events,
+    }
+
+
+async def consistency_agent(
+    state: dict[str, Any],
+    event_callback: Callable[[ProgressEvent], Awaitable[None]] | None = None,
+) -> dict[str, Any]:
+    summary, events = await ConsistencyCoordinator().run(
+        state["analysis_id"],
+        state.get("verification_summary"),
+        prior_events=state.get("progress_events", []),
+        event_callback=event_callback,
+    )
+    return {
+        "current_step": "consistency_agent",
+        "status": "running",
+        "consistency_summary": summary,
         "progress_events": events,
     }
 

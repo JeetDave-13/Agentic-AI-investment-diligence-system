@@ -23,6 +23,7 @@ from app.schemas.verification import (
     VerificationResult,
     VerdictDecision,
 )
+from app.schemas.research import TERMINAL_RESEARCH_TASK_STATUSES
 from app.services.model_providers.base import ProviderError
 from app.services.model_router import ModelRouter
 from app.services.numeric import compare_numeric_values, parse_numeric_value
@@ -54,14 +55,7 @@ _SUBJECTIVE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _INTERNAL_CATEGORIES = {"team", "technology", "traction"}
-_TERMINAL_RESEARCH_STATUSES = {
-    "evidence_found",
-    "no_relevant_evidence",
-    "provider_unavailable",
-    "research_failed",
-    "not_researchable",
-    "budget_exhausted",
-}
+_TERMINAL_RESEARCH_STATUSES = TERMINAL_RESEARCH_TASK_STATUSES
 _INTERNAL_CLAIM_PATTERN = re.compile(
     r"\b(?:headcount|employee count|proprietary|our (?:technology|ai|model)|"
     r"retention rate|founder experience)\b",
@@ -438,6 +432,17 @@ def decide_verdict(
     config = config or get_settings().verification
     ids = [evaluation.finding_id for evaluation in evaluations]
 
+    unavailable = _unavailable_reason(research_status)
+    if unavailable:
+        return VerdictDecision(
+            status="unverifiable",
+            reason=unavailable,
+            rules_fired=[research_status],
+            evidence_ids=ids,
+            missing_usable_evidence=True,
+            uncertainty_factor=1.0,
+        )
+
     if _is_subjective_or_vague(claim):
         return VerdictDecision(
             status="unverifiable",
@@ -801,14 +806,14 @@ async def _run_contradiction_critic(
             if config.critic_failure_policy == "error"
             else logger.warning
         )
-        logger_method("Verification critic failed: %s", exc)
+        logger_method("Verification critic failed (%s).", type(exc).__name__)
         if config.critic_failure_policy == "error":
             raise
         trace = result.check_trace.model_copy(
             update={
                 "critic_output": CriticTrace(
                     status="failed",
-                    error=f"{type(exc).__name__}: {exc}",
+                    error=type(exc).__name__,
                 )
             }
         )

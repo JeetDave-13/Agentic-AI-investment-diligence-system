@@ -86,6 +86,9 @@ class ClaimRecord(Base):
     slide_number: Mapped[int] = mapped_column(Integer)
     exact_quote: Mapped[str] = mapped_column(Text)
     context: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    confidence: Mapped[float | None] = mapped_column(nullable=True)
+    verification_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AnalysisEvent(Base):
@@ -106,6 +109,8 @@ class AnalysisEvent(Base):
     status: Mapped[str] = mapped_column(String(20))
     message: Mapped[str] = mapped_column(Text)
     sequence: Mapped[int] = mapped_column(Integer)
+    agent: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    claim_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -277,6 +282,101 @@ class VerificationResultRecord(Base):
     check_trace: Mapped[dict] = mapped_column(JSON)
     verifier_output: Mapped[dict] = mapped_column(JSON)
     critic_output: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ConsistencyRunRecord(Base):
+    """Latest consistency and red-flag analysis run for one analysis."""
+
+    __tablename__ = "consistency_runs"
+    __table_args__ = (
+        UniqueConstraint("analysis_id", name="uq_consistency_run_analysis"),
+        CheckConstraint(
+            "status IN ('running', 'completed', 'partial', 'failed', 'skipped', 'interrupted')",
+            name="ck_consistency_run_status",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    analysis_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ConsistencyFindingRecord(Base):
+    """Grounded consistency finding or uncertainty/coverage warning."""
+
+    __tablename__ = "consistency_findings"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id",
+            "finding_id",
+            name="uq_consistency_finding_run_id",
+        ),
+        ForeignKeyConstraint(
+            ["analysis_id", "claim_id"],
+            ["analysis_claims.analysis_id", "analysis_claims.claim_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "kind IN ('inconsistency', 'coverage_warning')",
+            name="ck_consistency_finding_kind",
+        ),
+        CheckConstraint(
+            "category IN ('financial_inconsistency', 'traction_inconsistency', "
+            "'market_size_inconsistency', 'conflicting_evidence', "
+            "'unsupported_material_claim', 'timeline_inconsistency', "
+            "'research_coverage_limitation')",
+            name="ck_consistency_finding_category",
+        ),
+        CheckConstraint(
+            "severity IN ('low', 'medium', 'high', 'critical')",
+            name="ck_consistency_finding_severity",
+        ),
+        CheckConstraint(
+            "confidence >= 0 AND confidence <= 1",
+            name="ck_consistency_finding_confidence",
+        ),
+    )
+
+    finding_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("consistency_runs.id", ondelete="CASCADE"),
+        index=True,
+    )
+    analysis_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        index=True,
+    )
+    claim_id: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(24))
+    category: Mapped[str] = mapped_column(String(40))
+    severity: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(240))
+    description: Mapped[str] = mapped_column(Text)
+    related_claim_ids: Mapped[list[str]] = mapped_column(JSON)
+    related_verification_result_ids: Mapped[list[str]] = mapped_column(JSON)
+    supporting_finding_ids: Mapped[list[str]] = mapped_column(JSON)
+    evidence_references: Mapped[list[dict]] = mapped_column(JSON)
+    why_it_matters: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[float] = mapped_column()
+    recommended_human_review_action: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

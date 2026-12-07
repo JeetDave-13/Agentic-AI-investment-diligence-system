@@ -36,7 +36,14 @@ export const AGENT_LABEL: Record<AgentId, string> = {
   claims_analyst: 'Claims Analyst',
   research_agents: 'Research Agents',
   verification_agent: 'Verification Agent',
+  consistency_agent: 'Consistency Analyst',
   memo_writer: 'Investment Memo Writer',
 }
 
-export const AGENT_ORDER: AgentId[] = ['claims_analyst', 'research_agents', 'verification_agent', 'memo_writer']
+export const AGENT_ORDER: AgentId[] = [
+  'claims_analyst',
+  'research_agents',
+  'verification_agent',
+  'consistency_agent',
+  'memo_writer',
+]

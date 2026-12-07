@@ -1,4 +1,12 @@
-import type { Analysis, Claim, Evidence, Memo } from './types'
+import type {
+  Analysis,
+  Claim,
+  ConsistencyResponse,
+  Evidence,
+  Memo,
+  RedFlagsResponse,
+  VerificationResponse,
+} from './types'
 
 const BASE = '/api'
 
@@ -53,6 +61,16 @@ export const api = {
     request<{ analysis_id: string; status: 'queued' }>(`/analyses/${id}/rerun`, {
       method: 'POST',
     }),
+  verifyAnalysis: (id: string) =>
+    request<{ analysis_id: string; status: 'running' }>(`/analyses/${id}/verify`, {
+      method: 'POST',
+    }),
+  getVerification: (id: string) =>
+    request<VerificationResponse>(`/analyses/${id}/verification`),
+  getConsistency: (id: string) =>
+    request<ConsistencyResponse>(`/analyses/${id}/consistency`),
+  getRedFlags: (id: string) =>
+    request<RedFlagsResponse>(`/analyses/${id}/red-flags`),
 
   /** Upload with progress. fetch has no upload progress, so XHR is used. */
   createAnalysis(
@@ -99,16 +117,18 @@ export const api = {
         slide_number: number
         exact_quote: string
         context: string | null
+        status: Claim['status']
+        confidence: number | null
       }>
-    }>(`/claims/${id}`)
+    }>(`/analyses/${id}/claims`)
     return response.claims.map((claim) => ({
       id: claim.claim_id,
       text: claim.claim_text,
       category: claim.category,
       source_slide: claim.slide_number,
       exact_quote: claim.exact_quote,
-      status: null,
-      confidence: null,
+      status: claim.status,
+      confidence: claim.confidence,
     }))
   },
   getEvidence: async (id: string) => {

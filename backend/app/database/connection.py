@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy import func, select, update
+from sqlalchemy import func, inspect, select, text, update
+from sqlalchemy.engine import Connection
 
 from app.core.config import get_settings
 from app.graph.events import create_progress_event
@@ -53,13 +54,17 @@ async def init_database() -> None:
         AnalysisEvent,
         AnalysisRun,
         Base,
+        ConsistencyRunRecord,
         ResearchTaskRecord,
     )
 
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(_ensure_integration_columns)
 
     async with AsyncSessionLocal.begin() as session:
+        from app.database.models import ClaimRecord
+
         interrupted = list(
             await session.scalars(
                 select(AnalysisRun).where(AnalysisRun.status == "running")
@@ -74,12 +79,102 @@ async def init_database() -> None:
                 )
                 or 0
             ) + 1
+            verification_started = await session.scalar(
+                select(AnalysisEvent.id).where(
+                    AnalysisEvent.analysis_id == analysis.id,
+                    AnalysisEvent.event == "verification_agent_started",
+                ).limit(1)
+            )
+            consistency_started = await session.scalar(
+                select(AnalysisEvent.id).where(
+                    AnalysisEvent.analysis_id == analysis.id,
+                    AnalysisEvent.event == "consistency_agent_started",
+                ).limit(1)
+            )
+            if consistency_started is not None:
+                consistency_failed = create_progress_event(
+                    analysis_id=analysis.id,
+                    event="consistency_agent_failed",
+                    status="failed",
+                    message="Consistency analysis was interrupted by an application restart.",
+                    sequence=sequence,
+                    agent="consistency_agent",
+                )
+                consistency_run = await session.scalar(
+                    select(ConsistencyRunRecord).where(
+                        ConsistencyRunRecord.analysis_id == analysis.id,
+                        ConsistencyRunRecord.status == "running",
+                    )
+                )
+                if consistency_run is not None:
+                    consistency_run.status = "interrupted"
+                    consistency_run.finished_at = consistency_failed.timestamp
+                    consistency_run.error_message = (
+                        "Consistency analysis was interrupted by an application restart."
+                    )
+                    consistency_run.summary = {
+                        **(consistency_run.summary or {}),
+                        "failed_checks": 1,
+                    }
+                session.add(
+                    AnalysisEvent(
+                        analysis_id=consistency_failed.analysis_id,
+                        event=consistency_failed.event,
+                        status=consistency_failed.status,
+                        message=consistency_failed.message,
+                        sequence=consistency_failed.sequence,
+                        agent=consistency_failed.agent,
+                        claim_id=consistency_failed.claim_id,
+                        timestamp=consistency_failed.timestamp,
+                    )
+                )
+                sequence += 1
+            if verification_started is not None:
+                verification_failed = create_progress_event(
+                    analysis_id=analysis.id,
+                    event="verification_agent_failed",
+                    status="failed",
+                    message="Verification was interrupted by an application restart.",
+                    sequence=sequence,
+                    agent="verification_agent",
+                )
+                session.add(
+                    AnalysisEvent(
+                        analysis_id=verification_failed.analysis_id,
+                        event=verification_failed.event,
+                        status=verification_failed.status,
+                        message=verification_failed.message,
+                        sequence=verification_failed.sequence,
+                        agent=verification_failed.agent,
+                        claim_id=verification_failed.claim_id,
+                        timestamp=verification_failed.timestamp,
+                    )
+                )
+                sequence += 1
+                await session.execute(
+                    update(ClaimRecord)
+                    .where(
+                        ClaimRecord.analysis_id == analysis.id,
+                        ClaimRecord.status.is_(None),
+                        ClaimRecord.verification_error.is_(None),
+                    )
+                    .values(
+                        verification_error=(
+                            "Verification was interrupted by an application restart."
+                        )
+                    )
+                )
             event = create_progress_event(
                 analysis_id=analysis.id,
                 event="analysis_failed",
                 status="failed",
                 message="Analysis was interrupted by an application restart.",
                 sequence=sequence,
+                agent=(
+                    "verification_agent"
+                    if verification_started is not None
+                    else None
+                ),
             )
             analysis.status = "failed"
             await session.execute(
@@ -102,9 +197,40 @@ async def init_database() -> None:
                     message=event.message,
                     sequence=event.sequence,
                     timestamp=event.timestamp,
+                    agent=event.agent,
+                    claim_id=event.claim_id,
                 )
             )
 
 
 async def dispose_database() -> None:
     await engine.dispose()
+
+
+def _ensure_integration_columns(sync_connection: Connection) -> None:
+    additions = {
+        "analysis_claims": {
+            "status": "VARCHAR(24)",
+            "confidence": "FLOAT",
+            "verification_error": "TEXT",
+        },
+        "analysis_events": {
+            "agent": "VARCHAR(32)",
+            "claim_id": "VARCHAR(100)",
+        },
+    }
+    inspector = inspect(sync_connection)
+    for table_name, columns in additions.items():
+        if not inspector.has_table(table_name):
+            continue
+        existing = {
+            column["name"] for column in inspector.get_columns(table_name)
+        }
+        for column_name, column_type in columns.items():
+            if column_name not in existing:
+                sync_connection.execute(
+                    text(
+                        f"ALTER TABLE {table_name} "
+                        f"ADD COLUMN {column_name} {column_type}"
+                    )
+                )
