@@ -36,7 +36,7 @@ Analysis execution uses FastAPI in-process background tasks. Status, claims, res
 
 Research routes claim categories to six specialists (market, financial, traction, product/technology, competition and team). Existing stored categories are preserved; `market_size` routes to market, `financials` to financial, and `other` is recorded as not researchable. Research is bounded by task, time, query, fetch, model-call, response-size and concurrency settings. Findings are retained only when their quoted evidence is an exact substring of retrieved source content and their URL matches a retrieved source. Forecasts are marked forward-looking and include an explicit limitation.
 
-Verification foundations evaluate only supplied stored findings. Model output is limited to per-finding directness, entity and period interpretation; verdict rules and confidence are deterministic. Numeric comparison uses `Decimal` normalization and configured tolerances. Same-domain, linked and copied-excerpt sources are grouped for independence. An optional critic can downgrade a contradicted result to human review, but cannot upgrade a result; verifier and critic outputs can be persisted against the original analysis/claim pair. These foundations are not yet invoked by the LangGraph analysis runner and have no verification API endpoint, so an uploaded analysis does not currently receive a verification result.
+Verification foundations evaluate only supplied stored findings. Model output is limited to per-finding directness, entity and period interpretation; verdict rules and confidence are deterministic. Numeric comparison uses `Decimal` normalization and configured tolerances. Same-registrable-domain, linked and copied-excerpt sources are grouped for independence, using the bundled Public Suffix List with private suffixes enabled. Runtime suffix-list downloads are disabled; the bundled list is frozen at the installed `tldextract` release and refreshes only when that dependency is upgraded. An optional critic can downgrade a contradicted result to human review, but cannot upgrade a result; verifier and critic outputs can be persisted against the original analysis/claim pair. These foundations are not yet invoked by the LangGraph analysis runner and have no verification API endpoint, so an uploaded analysis does not currently receive a verification result.
 
 ## Backend Technology Stack
 
@@ -198,6 +198,7 @@ Configure your own SEC contact in `SEC_USER_AGENT`; do not use the example place
 - No authentication. "Sign in" explains that this version is a single local workspace.
 - Privacy and Terms pages are development drafts, not legal advice.
 - Fonts load from Google Fonts. Self-host them if the app must work offline.
+- The bundled Public Suffix List is frozen at the installed `tldextract` release; suffix changes are picked up only when that dependency is upgraded.
 
 ## Synthetic claims dataset and evaluation
 

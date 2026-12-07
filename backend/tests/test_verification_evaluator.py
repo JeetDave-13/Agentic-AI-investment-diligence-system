@@ -1,7 +1,13 @@
 import asyncio
+import http.client
+import socket
+import urllib.request
 from datetime import datetime, timezone
 
+import httpx
 import pytest
+import requests
+import tldextract
 
 from app.core.verification_config import VerificationConfig
 from app.schemas.verification import (
@@ -17,7 +23,51 @@ from app.services.verification import (
     independent_source_groups,
     verify_claim,
 )
+from app.services import verification
+from app.services.verification import _registrable_domain
 from app.services.model_providers.base import ProviderError
+
+
+@pytest.fixture(autouse=True)
+def prevent_network_access(monkeypatch):
+    socketpair_depth = 0
+    original_connect = socket.socket.connect
+    original_connect_ex = socket.socket.connect_ex
+    original_socketpair = socket.socketpair
+
+    def fail_network(*args, **kwargs):
+        raise AssertionError(
+            f"Verification evaluator tests must not use the network: "
+            f"{args!r} {kwargs!r}"
+        )
+
+    def guarded_connect(sock, address):
+        if socketpair_depth:
+            return original_connect(sock, address)
+        fail_network()
+
+    def guarded_connect_ex(sock, address):
+        if socketpair_depth:
+            return original_connect_ex(sock, address)
+        fail_network()
+
+    def guarded_socketpair(*args, **kwargs):
+        nonlocal socketpair_depth
+        socketpair_depth += 1
+        try:
+            return original_socketpair(*args, **kwargs)
+        finally:
+            socketpair_depth -= 1
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+    monkeypatch.setattr(socket, "socketpair", guarded_socketpair)
+    monkeypatch.setattr(socket, "create_connection", fail_network)
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", fail_network)
+    monkeypatch.setattr(httpx.Client, "send", fail_network)
+    monkeypatch.setattr(httpx.AsyncClient, "send", fail_network)
+    monkeypatch.setattr(requests.Session, "request", fail_network)
+    monkeypatch.setattr(urllib.request, "urlopen", fail_network)
 
 
 def claim(
@@ -67,6 +117,19 @@ def finding(
         limitations=limitations,
         research_status="evidence_found",
     )
+
+
+def _findings_for_urls(urls):
+    return [
+        finding(
+            finding_id=f"finding-{index}",
+            source_id=f"source-{index}",
+            url=url,
+            excerpt=f"Unique excerpt {index}.",
+            content=f"Unique source content {index}.",
+        )
+        for index, url in enumerate(urls, start=1)
+    ]
 
 
 def evaluation(
@@ -138,6 +201,229 @@ class FixtureModelRouter:
             period_matches=True,
             rationale="The cited sentence directly addresses Acme's funding claim.",
         )
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://news.example.co.in/story", "example.co.in"),
+        ("https://blog.startup.com.au/story", "startup.com.au"),
+        ("https://research.company.org.uk/report", "company.org.uk"),
+        ("https://www.example.com/article", "example.com"),
+    ],
+)
+def test_registrable_domain_uses_public_suffix_list(url, expected):
+    assert _registrable_domain(url) == expected
+
+
+def test_domain_normalization_ignores_case_trailing_dot_userinfo_and_port():
+    url = "HTTPS://analyst:secret@NEWS.Example.COM.:8443/story"
+    assert _registrable_domain(url) == "example.com"
+    _, count = independent_source_groups(
+        _findings_for_urls(
+            [
+                url,
+                "https://example.com:9000/another-story",
+                "http://news.example.com/third-story",
+            ]
+        )
+    )
+    assert count == 1
+
+
+def test_internationalized_and_punycode_hosts_normalize_to_same_domain():
+    unicode_url = "https://b\u00fccher.de/article"
+    punycode_url = "https://xn--bcher-kva.de/another-article"
+
+    assert _registrable_domain(unicode_url) == "xn--bcher-kva.de"
+    assert _registrable_domain(punycode_url) == "xn--bcher-kva.de"
+    _, count = independent_source_groups(
+        _findings_for_urls([unicode_url, punycode_url])
+    )
+    assert count == 1
+
+
+def test_multiple_subdomains_of_one_registrable_domain_form_one_group():
+    groups, count = independent_source_groups(
+        _findings_for_urls(
+            [
+                "https://news.example.com/story",
+                "https://research.example.com/report",
+                "https://updates.news.example.com/item",
+            ]
+        )
+    )
+
+    assert count == 1
+    assert len(set(groups)) == 1
+
+
+@pytest.mark.parametrize(
+    ("tenant_urls", "expected_domain"),
+    [
+        (
+            [
+                "https://news.foo.blogspot.com/article",
+                "https://foo.blogspot.com/report",
+                "https://bar.blogspot.com/article",
+            ],
+            "foo.blogspot.com",
+        ),
+        (
+            [
+                "https://news.foo.github.io/article",
+                "https://foo.github.io/report",
+                "https://bar.github.io/article",
+            ],
+            "foo.github.io",
+        ),
+        (
+            [
+                "https://news.foo.herokuapp.com/article",
+                "https://foo.herokuapp.com/report",
+                "https://bar.herokuapp.com/article",
+            ],
+            "foo.herokuapp.com",
+        ),
+        (
+            [
+                "https://news.foo.pages.dev/article",
+                "https://foo.pages.dev/report",
+                "https://bar.pages.dev/article",
+            ],
+            "foo.pages.dev",
+        ),
+    ],
+)
+def test_private_suffix_tenants_group_by_site_not_hosting_platform(
+    tenant_urls,
+    expected_domain,
+):
+    findings = _findings_for_urls(tenant_urls)
+    groups, count = independent_source_groups(findings)
+
+    assert _registrable_domain(tenant_urls[0]) == expected_domain
+    assert groups[0] == groups[1]
+    assert groups[0] != groups[2]
+    assert count == 2
+
+
+def test_tldextract_is_configured_for_offline_private_suffixes():
+    assert verification._TLD_EXTRACTOR.suffix_list_urls == ()
+    assert verification._TLD_EXTRACTOR.fallback_to_snapshot is True
+    assert verification._TLD_EXTRACTOR.include_psl_private_domains is True
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "not a URL",
+        "https://[2001:db8::1",
+        "https://example.com:invalid",
+        "https://example.com:99999",
+    ],
+)
+def test_empty_or_malformed_urls_have_no_registrable_domain(url):
+    assert _registrable_domain(url) is None
+
+
+def test_ip_localhost_and_unregistered_hosts_only_group_by_exact_host():
+    findings = _findings_for_urls(
+        [
+            "http://127.0.0.1:8000/a",
+            "https://127.0.0.1:9000/b",
+            "http://127.0.0.2/a",
+            "http://localhost/a",
+            "http://LOCALHOST.:9000/b",
+            "http://alpha.internal/a",
+            "http://beta.internal/a",
+        ]
+    )
+    groups, count = independent_source_groups(findings)
+
+    assert all(_registrable_domain(item.source_url) is None for item in findings)
+    assert groups[0] == groups[1]
+    assert groups[0] != groups[2]
+    assert groups[3] == groups[4]
+    assert groups[3] != groups[0]
+    assert groups[5] != groups[6]
+    assert count == 5
+
+
+def test_malformed_urls_do_not_group_unless_another_independence_signal_matches():
+    separate = _findings_for_urls(["not a URL", "not a URL"])
+    _, separate_count = independent_source_groups(separate)
+    shared_source = [
+        item.model_copy(update={"source_id": "shared-source"})
+        for item in separate
+    ]
+    _, shared_count = independent_source_groups(shared_source)
+
+    assert separate_count == 2
+    assert shared_count == 1
+
+
+def test_private_suffix_grouping_changes_independent_count_and_confidence(
+    monkeypatch,
+):
+    findings = _findings_for_urls(
+        [
+            "https://foo.blogspot.com/support",
+            "https://bar.blogspot.com/contradiction",
+        ]
+    )
+    findings[0] = findings[0].model_copy(update={"stance": "supports"})
+    findings[1] = findings[1].model_copy(update={"stance": "contradicts"})
+
+    class TwoFindingRouter:
+        def __init__(self):
+            self.next_id = 1
+
+        async def complete_json(self, _system, _prompt, Schema):
+            _ = (_system, _prompt)
+            finding_id = f"finding-{self.next_id}"
+            self.next_id += 1
+            return Schema(
+                finding_id=finding_id,
+                directness=0.95,
+                entity_matches=True,
+                period_matches=True,
+                rationale="The excerpt directly addresses the claim.",
+            )
+
+    legacy_extractor = tldextract.TLDExtract(
+        suffix_list_urls=(),
+        cache_dir=None,
+        include_psl_private_domains=False,
+        fallback_to_snapshot=True,
+    )
+    with monkeypatch.context() as legacy:
+        legacy.setattr(verification, "_TLD_EXTRACTOR", legacy_extractor)
+        before = asyncio.run(
+            verify_claim(
+                claim(),
+                findings,
+                "evidence_found",
+                model_router=TwoFindingRouter(),
+                as_of=datetime(2024, 6, 2, tzinfo=timezone.utc).date(),
+            )
+        )
+
+    after = asyncio.run(
+        verify_claim(
+            claim(),
+            findings,
+            "evidence_found",
+            model_router=TwoFindingRouter(),
+            as_of=datetime(2024, 6, 2, tzinfo=timezone.utc).date(),
+        )
+    )
+
+    assert before.check_trace.independent_source_count == 1
+    assert after.check_trace.independent_source_count == 2
+    assert before.confidence == pytest.approx(0.8712089, abs=0.000001)
+    assert after.confidence == pytest.approx(0.5)
 
 
 def test_decision_rules_distinguish_uncheckable_forward_looking_and_internal_claims():

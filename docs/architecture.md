@@ -48,6 +48,27 @@ Credibility tiers are transparent rules in
 independent fact check. Finding stance is model-assessed and does not constitute
 investment advice.
 
+## Verification source independence
+
+Verification groups findings by registrable domain using `tldextract` and its
+bundled Public Suffix List, with private suffixes enabled. Subdomains of one
+registered site (including a hosted tenant such as `foo.blogspot.com`) count as
+one source; separate tenants such as `foo.blogspot.com` and `bar.blogspot.com`
+are separate domain groups. Linked URLs, matching stored source IDs, and copied
+excerpts remain additional grouping signals.
+
+Hostnames are lowercased, trailing dots are removed, and internationalized
+names are normalized to ASCII with UTS #46 IDNA. URL userinfo and ports do not
+affect the host. IP addresses, `localhost`, and hosts without a PSL registrable
+domain use their exact normalized host as the grouping key, so different hosts
+are not merged. Empty or malformed URLs have no domain key; only the other
+independence signals can group them.
+
+The extractor is configured with no suffix-list URLs and uses the package's
+bundled snapshot, so it never downloads or updates the PSL at runtime. That
+snapshot is frozen at the installed `tldextract` release and refreshes only
+when the dependency is upgraded.
+
 ## Persistence and API
 
 SQLite tables `research_tasks`, `sources` and `research_findings` augment the

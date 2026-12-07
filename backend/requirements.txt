@@ -11,6 +11,8 @@ pymupdf>=1.24,<2
 python-pptx>=1.0
 langgraph>=0.2,<2
 PyYAML>=6.0
+idna>=3.0,<4
+tldextract>=5.1,<6
 
 # tests
 pytest>=8.0

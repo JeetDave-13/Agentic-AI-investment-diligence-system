@@ -1,10 +1,13 @@
+import ipaddress
 import logging
 import re
 from collections import defaultdict
 from datetime import date, datetime, timezone
 from urllib.parse import urlsplit
 
+import idna
 from pydantic import ValidationError
+import tldextract
 
 from app.core.config import get_settings
 from app.core.verification_config import VerificationConfig
@@ -65,22 +68,12 @@ _INTERNAL_CLAIM_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _URL_PATTERN = re.compile(r"https?://[^\s\"'<>),]+", re.IGNORECASE)
-_MULTI_LABEL_PUBLIC_SUFFIXES = {
-    "ac.uk",
-    "co.in",
-    "co.jp",
-    "co.nz",
-    "co.uk",
-    "com.au",
-    "com.br",
-    "com.cn",
-    "com.hk",
-    "com.mx",
-    "com.sg",
-    "com.tr",
-    "com.tw",
-    "org.uk",
-}
+_TLD_EXTRACTOR = tldextract.TLDExtract(
+    suffix_list_urls=(),
+    cache_dir=None,
+    include_psl_private_domains=True,
+    fallback_to_snapshot=True,
+)
 _CREDIBILITY_SCORE_NAMES = {
     "high": "high_credibility_score",
     "medium": "medium_credibility_score",
@@ -100,19 +93,48 @@ class EvidenceReferenceError(ValueError):
     """A model response referenced evidence not stored for this claim."""
 
 
-def _registrable_domain(url: str) -> str | None:
+def _normalized_host(url: str) -> str | None:
+    """Return a normalized ASCII host, excluding malformed URLs."""
     try:
-        host = (urlsplit(url).hostname or "").casefold().rstrip(".")
-    except ValueError:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").casefold().rstrip(".")
+        _ = parsed.port
+    except (TypeError, ValueError):
         return None
     if not host:
         return None
-    labels = host.split(".")
-    if len(labels) < 2:
-        return host
-    suffix = ".".join(labels[-2:])
-    label_count = 3 if suffix in _MULTI_LABEL_PUBLIC_SUFFIXES and len(labels) >= 3 else 2
-    return ".".join(labels[-label_count:])
+    try:
+        return ipaddress.ip_address(host).compressed.casefold()
+    except ValueError:
+        try:
+            return (
+                idna.encode(host, uts46=True, std3_rules=True)
+                .decode("ascii")
+                .casefold()
+                .rstrip(".")
+            )
+        except idna.IDNAError:
+            return None
+
+
+def _registrable_domain_for_host(host: str | None) -> str | None:
+    if host is None:
+        return None
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        result = _TLD_EXTRACTOR(host)
+        return result.top_domain_under_public_suffix or None
+    return None
+
+
+def _registrable_domain(url: str) -> str | None:
+    """Return the host's PSL registrable domain, or None when it has none.
+
+    URL userinfo and ports are ignored; hostnames are case-folded, stripped of
+    trailing dots, and normalized to ASCII using UTS #46 IDNA.
+    """
+    return _registrable_domain_for_host(_normalized_host(url))
 
 
 def _canonical_url(url: str) -> str | None:
@@ -120,9 +142,12 @@ def _canonical_url(url: str) -> str | None:
         parsed = urlsplit(url)
         if parsed.scheme.casefold() not in {"http", "https"} or not parsed.hostname:
             return None
-        host = parsed.hostname.casefold().removeprefix("www.")
+        host = _normalized_host(url)
+        if host is None:
+            return None
+        host = host.removeprefix("www.")
         port = parsed.port
-    except ValueError:
+    except (TypeError, ValueError):
         return None
     default_port = 443 if parsed.scheme.casefold() == "https" else 80
     if port and port != default_port:
@@ -139,8 +164,8 @@ def independent_source_groups(
 ) -> tuple[list[str | None], int]:
     """Group same-domain, linked, or verbatim-copied source excerpts together.
 
-    Registrable domains use the common multi-label public suffixes listed above;
-    no network-backed public-suffix lookup is performed.
+    Hosts without a registrable domain use their exact normalized host as a
+    grouping key. Malformed URLs have no domain key and rely on other signals.
     """
     count = len(findings)
     parents = list(range(count))
@@ -157,20 +182,31 @@ def independent_source_groups(
         if root_first != root_second:
             parents[root_second] = root_first
 
-    domains = [_registrable_domain(item.source_url) for item in findings]
+    hosts = [_normalized_host(item.source_url) for item in findings]
+    domains = [_registrable_domain_for_host(host) for host in hosts]
+    domain_keys = [
+        ("domain", domain) if domain is not None
+        else ("host", host) if host is not None
+        else None
+        for host, domain in zip(hosts, domains, strict=True)
+    ]
     canonical_urls = [_canonical_url(item.source_url) for item in findings]
     excerpts = [_normalized_excerpt(item.evidence_text) for item in findings]
     linked_urls = [
         {
-            _canonical_url(url.rstrip(".;:!?"))
+            canonical
             for url in _URL_PATTERN.findall(item.source_content)
+            if (canonical := _canonical_url(url.rstrip(".;:!?"))) is not None
         }
         for item in findings
     ]
 
     for left in range(count):
         for right in range(left + 1, count):
-            same_domain = domains[left] is not None and domains[left] == domains[right]
+            same_domain = (
+                domain_keys[left] is not None
+                and domain_keys[left] == domain_keys[right]
+            )
             same_url = (
                 canonical_urls[left] is not None
                 and canonical_urls[left] == canonical_urls[right]
@@ -180,8 +216,14 @@ def independent_source_groups(
             )
             copied_excerpt = excerpts[left] and excerpts[left] == excerpts[right]
             linked = (
-                canonical_urls[right] in linked_urls[left]
-                or canonical_urls[left] in linked_urls[right]
+                (
+                    canonical_urls[right] is not None
+                    and canonical_urls[right] in linked_urls[left]
+                )
+                or (
+                    canonical_urls[left] is not None
+                    and canonical_urls[left] in linked_urls[right]
+                )
             )
             if (
                 same_domain
