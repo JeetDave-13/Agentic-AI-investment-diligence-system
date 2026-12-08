@@ -583,6 +583,17 @@ def test_upload_runs_real_research_pipeline_and_persists_grounded_evidence(
     assert consistency_run.status == "completed"
     assert len(consistency_findings) == consistency_run.summary["total_findings"]
     assert len(consistency_findings) == len(consistency_body["findings"])
+    stored_red_flag_ids = {
+        item.finding_id
+        for item in consistency_findings
+        if item.is_red_flag
+    }
+    api_red_flag_ids = {
+        item["finding_id"]
+        for item in red_flags_response.json()["red_flags"]
+    }
+    assert stored_red_flag_ids == api_red_flag_ids
+    assert stored_red_flag_ids
     assert findings_response.status_code == 200
     assert findings_response.json()[0]["finding_id"] == finding.finding_id
     assert evidence_response.status_code == 200
@@ -645,16 +656,27 @@ def test_upload_runs_real_research_pipeline_and_persists_grounded_evidence(
     ]
     assert sse_events[-1]["event"] == "done"
     event_names = [event["event"] for event in sse_events]
-    assert event_names.index("research_agents") < event_names.index(
-        "verification_agent_started"
+    research_completed_index = next(
+        index
+        for index, event in enumerate(sse_events)
+        if event["event"] == "research_agents"
+        and event["status"] == "completed"
     )
-    assert event_names.index("verification_agent_completed") < event_names.index(
-        "consistency_agent_started"
-    )
-    assert "consistency_agent_completed" in event_names
-    assert "claim_verification_started" in event_names
-    assert "claim_verification_completed" in event_names
-    assert "verification_agent_completed" in event_names
+    ordered_event_names = [
+        "verification_agent_started",
+        "claim_verification_started",
+        "claim_verification_completed",
+        "verification_agent_completed",
+        "consistency_agent_started",
+        "consistency_agent_completed",
+        "done",
+    ]
+    ordered_event_indices = [
+        event_names.index(event_name) for event_name in ordered_event_names
+    ]
+    assert research_completed_index < ordered_event_indices[0]
+    assert ordered_event_indices == sorted(ordered_event_indices)
+    assert [event.event for event in persisted_events] == event_names
     verification_start = next(
         event
         for event in sse_events

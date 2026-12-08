@@ -287,8 +287,11 @@ def test_consistency_interruption_is_recorded_on_startup(tmp_path, monkeypatch):
     )
 
 
-async def _test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypatch):
-    database_path = tmp_path / "before-red-flags.db"
+async def _test_pre_integration_database_is_upgraded_on_startup(
+    tmp_path,
+    monkeypatch,
+):
+    database_path = tmp_path / "before-verification-and-consistency.db"
     engine = create_async_engine(f"sqlite+aiosqlite:///{database_path}")
     SessionLocal = async_sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(connection, "engine", engine)
@@ -297,10 +300,32 @@ async def _test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypat
     async with engine.begin() as database_connection:
         await database_connection.execute(
             text(
-                "CREATE TABLE consistency_runs ("
+                "CREATE TABLE analysis_claims ("
                 "id VARCHAR(36) PRIMARY KEY, analysis_id VARCHAR(36), "
-                "status VARCHAR(20), started_at DATETIME, finished_at DATETIME, "
-                "summary JSON, error_message TEXT)"
+                "claim_id VARCHAR(100), claim_text TEXT, category VARCHAR(40), "
+                "slide_number INTEGER, exact_quote TEXT, context TEXT)"
+            )
+        )
+        await database_connection.execute(
+            text(
+                "INSERT INTO analysis_claims (id, analysis_id, claim_id, claim_text, "
+                "category, slide_number, exact_quote, context) VALUES "
+                "('legacy-claim-row', 'legacy-analysis', 'claim-1', 'A stored claim', "
+                "'traction', 1, 'A stored claim', NULL)"
+            )
+        )
+        await database_connection.execute(
+            text(
+                "CREATE TABLE analysis_events ("
+                "id INTEGER PRIMARY KEY, analysis_id VARCHAR(36), event VARCHAR(40), "
+                "status VARCHAR(20), message TEXT, sequence INTEGER, timestamp DATETIME)"
+            )
+        )
+        await database_connection.execute(
+            text(
+                "INSERT INTO analysis_events (id, analysis_id, event, status, message, "
+                "sequence, timestamp) VALUES (1, 'legacy-analysis', 'legacy_event', "
+                "'completed', 'Preserve this event', 1, CURRENT_TIMESTAMP)"
             )
         )
         await database_connection.execute(
@@ -332,14 +357,52 @@ async def _test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypat
     await connection.init_database()
 
     async with engine.connect() as database_connection:
-        columns = await database_connection.run_sync(
+        columns_by_table = await database_connection.run_sync(
             lambda sync_connection: {
-                column["name"]
-                for column in inspect(sync_connection).get_columns(
-                    "consistency_findings"
+                table_name: {
+                    column["name"]
+                    for column in inspect(sync_connection).get_columns(table_name)
+                }
+                for table_name in (
+                    "analysis_claims",
+                    "analysis_events",
+                    "verification_results",
+                    "consistency_runs",
+                    "consistency_findings",
                 )
             }
         )
+        await database_connection.execute(
+            text(
+                "INSERT INTO consistency_runs (id, analysis_id, status, started_at, "
+                "finished_at, summary, error_message) VALUES "
+                "('upgraded-run', 'legacy-analysis', 'completed', "
+                "'2026-01-01 00:00:00', '2026-01-01 00:01:00', '{}', NULL)"
+            )
+        )
+        persisted_run = (
+            await database_connection.execute(
+                text(
+                    "SELECT status, started_at, finished_at FROM consistency_runs "
+                    "WHERE id = 'upgraded-run'"
+                )
+            )
+        ).one()
+        preserved_claim = (
+            await database_connection.execute(
+                text(
+                    "SELECT claim_id, status, confidence, verification_error "
+                    "FROM analysis_claims WHERE id = 'legacy-claim-row'"
+                )
+            )
+        ).one()
+        preserved_event = (
+            await database_connection.execute(
+                text(
+                    "SELECT event, agent, claim_id FROM analysis_events WHERE id = 1"
+                )
+            )
+        ).one()
         migrated = (
             await database_connection.execute(
                 text(
@@ -350,13 +413,54 @@ async def _test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypat
             )
         ).one()
     assert {
+        "status",
+        "confidence",
+        "verification_error",
+    } <= columns_by_table["analysis_claims"]
+    assert {"agent", "claim_id"} <= columns_by_table["analysis_events"]
+    assert {
+        "id",
+        "analysis_id",
+        "claim_id",
+        "status",
+        "confidence",
+        "rationale",
+        "evidence_ids",
+        "limitations",
+        "verdict_source",
+        "needs_human_review_reason",
+        "check_trace",
+        "verifier_output",
+        "critic_output",
+        "created_at",
+    } <= columns_by_table["verification_results"]
+    assert {
+        "id",
+        "analysis_id",
+        "status",
+        "started_at",
+        "finished_at",
+        "summary",
+        "error_message",
+    } <= columns_by_table["consistency_runs"]
+    assert persisted_run.status == "completed"
+    assert persisted_run.started_at is not None
+    assert persisted_run.finished_at is not None
+    assert {
         "rule_id",
         "is_red_flag",
         "assessment_status",
         "evidence_ids",
         "slide_numbers",
         "quoted_text",
-    } <= columns
+    } <= columns_by_table["consistency_findings"]
+    assert preserved_claim.claim_id == "claim-1"
+    assert preserved_claim.status is None
+    assert preserved_claim.confidence is None
+    assert preserved_claim.verification_error is None
+    assert preserved_event.event == "legacy_event"
+    assert preserved_event.agent is None
+    assert preserved_event.claim_id is None
     assert migrated.rule_id == "legacy_consistency"
     assert migrated.is_red_flag == 0
     assert migrated.assessment_status == "possible_inconsistency"
@@ -366,9 +470,9 @@ async def _test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypat
     await engine.dispose()
 
 
-def test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypatch):
+def test_pre_integration_database_is_upgraded_on_startup(tmp_path, monkeypatch):
     asyncio.run(
-        _test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypatch)
+        _test_pre_integration_database_is_upgraded_on_startup(tmp_path, monkeypatch)
     )
 
 
