@@ -13,6 +13,11 @@ ConsistencyRunStatus = Literal[
     "interrupted",
 ]
 ConsistencyFindingKind = Literal["inconsistency", "coverage_warning"]
+ConsistencyAssessment = Literal[
+    "confirmed_inconsistency",
+    "possible_inconsistency",
+    "coverage_warning",
+]
 ConsistencyCategory = Literal[
     "financial_inconsistency",
     "traction_inconsistency",
@@ -58,7 +63,10 @@ class ConsistencyFinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     finding_id: str = Field(min_length=1)
+    rule_id: str = Field(min_length=1)
+    is_red_flag: bool = True
     kind: ConsistencyFindingKind
+    assessment_status: ConsistencyAssessment
     category: ConsistencyCategory
     severity: RedFlagSeverity
     title: str = Field(min_length=1)
@@ -66,6 +74,9 @@ class ConsistencyFinding(BaseModel):
     related_claim_ids: list[str] = Field(min_length=1)
     related_verification_result_ids: list[str] = Field(default_factory=list)
     supporting_finding_ids: list[str] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list)
+    slide_numbers: list[int] = Field(default_factory=list)
+    quoted_text: list[str] = Field(default_factory=list)
     evidence_references: list[ConsistencyEvidenceReference] = Field(min_length=1)
     why_it_matters: str = Field(min_length=1)
     confidence: float = Field(ge=0, le=1)

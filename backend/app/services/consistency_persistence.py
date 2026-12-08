@@ -33,8 +33,8 @@ async def persist_consistency_finding(
     claim_by_id = {claim.claim_id: claim for claim in claims}
     if set(claim_by_id) != claim_ids:
         raise ValueError("Consistency finding references claims outside this analysis.")
-    if finding.related_claim_ids[0] not in claim_by_id:
-        raise ValueError("Consistency finding primary claim is not stored.")
+    if not set(finding.evidence_ids).issubset(set(finding.supporting_finding_ids)):
+        raise ValueError("Evidence IDs must be stored supporting finding IDs.")
 
     verification_ids = set(finding.related_verification_result_ids)
     if verification_ids:
@@ -106,13 +106,29 @@ async def persist_consistency_finding(
 
     if not finding_ids.issubset(reference_finding_ids):
         raise ValueError("Every supporting finding must have an evidence reference.")
+    deck_references = [
+        reference
+        for reference in finding.evidence_references
+        if reference.kind == "pitch_deck_claim"
+    ]
+    if set(finding.slide_numbers) != {
+        reference.slide_number
+        for reference in deck_references
+        if reference.slide_number is not None
+    }:
+        raise ValueError("Slide numbers must match stored pitch-deck references.")
+    if set(finding.quoted_text) != {reference.excerpt for reference in deck_references}:
+        raise ValueError("Quoted text must match stored pitch-deck references.")
 
     record = ConsistencyFindingRecord(
         finding_id=finding.finding_id,
+        rule_id=finding.rule_id,
+        is_red_flag=finding.is_red_flag,
         run_id=run.id,
         analysis_id=run.analysis_id,
         claim_id=finding.related_claim_ids[0],
         kind=finding.kind,
+        assessment_status=finding.assessment_status,
         category=finding.category,
         severity=finding.severity,
         title=finding.title,
@@ -120,6 +136,9 @@ async def persist_consistency_finding(
         related_claim_ids=finding.related_claim_ids,
         related_verification_result_ids=finding.related_verification_result_ids,
         supporting_finding_ids=finding.supporting_finding_ids,
+        evidence_ids=finding.evidence_ids,
+        slide_numbers=finding.slide_numbers,
+        quoted_text=finding.quoted_text,
         evidence_references=[
             reference.model_dump(mode="json")
             for reference in finding.evidence_references

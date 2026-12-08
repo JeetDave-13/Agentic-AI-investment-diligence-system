@@ -287,6 +287,91 @@ def test_consistency_interruption_is_recorded_on_startup(tmp_path, monkeypatch):
     )
 
 
+async def _test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypatch):
+    database_path = tmp_path / "before-red-flags.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{database_path}")
+    SessionLocal = async_sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(connection, "engine", engine)
+    monkeypatch.setattr(connection, "AsyncSessionLocal", SessionLocal)
+
+    async with engine.begin() as database_connection:
+        await database_connection.execute(
+            text(
+                "CREATE TABLE consistency_runs ("
+                "id VARCHAR(36) PRIMARY KEY, analysis_id VARCHAR(36), "
+                "status VARCHAR(20), started_at DATETIME, finished_at DATETIME, "
+                "summary JSON, error_message TEXT)"
+            )
+        )
+        await database_connection.execute(
+            text(
+                "CREATE TABLE consistency_findings ("
+                "finding_id VARCHAR(64) PRIMARY KEY, run_id VARCHAR(36), "
+                "analysis_id VARCHAR(36), claim_id VARCHAR(100), kind VARCHAR(24), "
+                "category VARCHAR(40), severity VARCHAR(16), title VARCHAR(240), "
+                "description TEXT, related_claim_ids JSON, "
+                "related_verification_result_ids JSON, supporting_finding_ids JSON, "
+                "evidence_references JSON, why_it_matters TEXT, confidence FLOAT, "
+                "recommended_human_review_action TEXT, created_at DATETIME)"
+            )
+        )
+        await database_connection.execute(
+            text(
+                "INSERT INTO consistency_findings (finding_id, run_id, analysis_id, "
+                "claim_id, kind, category, severity, title, description, "
+                "related_claim_ids, related_verification_result_ids, "
+                "supporting_finding_ids, evidence_references, why_it_matters, "
+                "confidence, recommended_human_review_action, created_at) "
+                "VALUES ('legacy-finding', 'legacy-run', 'legacy-analysis', "
+                "'claim-1', 'inconsistency', 'conflicting_evidence', 'medium', "
+                "'Legacy', 'Legacy finding', '[]', '[]', '[]', '[]', 'Review', "
+                "0.5, 'Review it', CURRENT_TIMESTAMP)"
+            )
+        )
+
+    await connection.init_database()
+
+    async with engine.connect() as database_connection:
+        columns = await database_connection.run_sync(
+            lambda sync_connection: {
+                column["name"]
+                for column in inspect(sync_connection).get_columns(
+                    "consistency_findings"
+                )
+            }
+        )
+        migrated = (
+            await database_connection.execute(
+                text(
+                    "SELECT rule_id, is_red_flag, assessment_status, evidence_ids, "
+                    "slide_numbers, quoted_text FROM consistency_findings "
+                    "WHERE finding_id = 'legacy-finding'"
+                )
+            )
+        ).one()
+    assert {
+        "rule_id",
+        "is_red_flag",
+        "assessment_status",
+        "evidence_ids",
+        "slide_numbers",
+        "quoted_text",
+    } <= columns
+    assert migrated.rule_id == "legacy_consistency"
+    assert migrated.is_red_flag == 0
+    assert migrated.assessment_status == "possible_inconsistency"
+    assert migrated.evidence_ids == "[]"
+    assert migrated.slide_numbers == "[]"
+    assert migrated.quoted_text == "[]"
+    await engine.dispose()
+
+
+def test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypatch):
+    asyncio.run(
+        _test_pre_red_flag_database_is_upgraded_on_startup(tmp_path, monkeypatch)
+    )
+
+
 async def _test_additive_verification_schema_upgrade():
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as database_connection:

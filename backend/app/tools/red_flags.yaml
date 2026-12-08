@@ -1,0 +1,140 @@
+version: 1
+rules:
+  - id: unsourced_market_size
+    severity: high
+    title: Market-size figure lacks supporting evidence
+    explanation: A material market-size number has no stored supporting research finding.
+    why_it_matters: Market sizing can materially shape the company's opportunity and growth narrative.
+    human_action: Request the source, population, geography, date, and calculation behind the market-size figure.
+    categories: [market, market_size]
+
+  - id: no_competition
+    severity: medium
+    title: Absolute no-competition claim
+    explanation: The deck states that no competitors exist, an absolute claim that warrants analyst scrutiny.
+    why_it_matters: An incomplete competitive landscape can distort differentiation and market-risk assessment.
+    human_action: Ask for direct and indirect alternatives, customer workarounds, and the basis for the claim.
+    categories: [competition, market, other]
+
+  - id: unsupported_proprietary_ai
+    severity: medium
+    title: Proprietary AI claim lacks verification support
+    explanation: A proprietary AI, model, or algorithm claim is not supported by a supported verification result with cited evidence.
+    why_it_matters: The claim may influence defensibility and technology-risk assessment.
+    human_action: Request technical documentation, ownership details, and evidence supporting the claimed proprietary capability.
+    categories: [technology, product]
+
+  - id: vague_superlative
+    severity: low
+    title: Vague or unmeasurable superlative
+    explanation: The claim uses a superlative that does not define a measurable comparison.
+    why_it_matters: Unmeasurable language cannot be assessed consistently without a stated benchmark.
+    human_action: Request a measurable definition, comparison set, and supporting evidence.
+    categories: [market, financial, financials, traction, technology, team, other]
+
+  - id: metric_without_reporting_period
+    severity: medium
+    title: Metric has no reporting period
+    explanation: A measurable financial or traction metric has no explicit reporting period in the claim or research task.
+    why_it_matters: Metrics from different time periods are not directly comparable.
+    human_action: Confirm the exact start and end dates, fiscal/calendar basis, and whether the metric is point-in-time or period-based.
+    categories: [financial, financials, traction, market_size, market]
+
+  - id: unverified_founder_credentials
+    severity: medium
+    title: Founder credential lacks verification support
+    explanation: A specific founder education, employment, award, or exit claim has no supported verification result with cited evidence.
+    why_it_matters: Founder credentials may be material to execution-risk assessment.
+    human_action: Request a verifiable biography, employment history, credential record, or transaction evidence.
+    categories: [team]
+
+  - id: unsupported_customer_traction
+    severity: high
+    title: Customer traction lacks supporting evidence
+    explanation: A customer, user, deployment, or adoption metric has no supported verification result with cited evidence.
+    why_it_matters: Traction figures can materially affect product-market-fit and growth assessments.
+    human_action: Request dated source records and a definition of active, paying, or deployed customers.
+    categories: [traction]
+
+  - id: projection_without_assumptions
+    severity: medium
+    title: Projection does not disclose assumptions
+    explanation: A forward-looking numeric projection does not state its key assumptions.
+    why_it_matters: Projections are sensitive to growth, pricing, conversion, retention, and cost assumptions.
+    human_action: Request the model, key drivers, assumptions, scenario ranges, and sensitivity analysis.
+    categories: [financial, financials, market, market_size, traction, other]
+
+  - id: market_number_without_methodology
+    severity: medium
+    title: Market number lacks methodology
+    explanation: No stored claim or source content explains the method used to derive this market-size number.
+    why_it_matters: Market estimates can vary substantially with the market definition, source data, and calculation method.
+    human_action: Request the market definition, source data, calculation steps, and top-down or bottom-up methodology.
+    categories: [market, market_size]
+
+  - id: unsupported_technology_differentiation
+    severity: medium
+    title: Technology differentiation lacks verification support
+    explanation: A unique, first, exclusive, or differentiated technology claim has no supported verification result with cited evidence.
+    why_it_matters: Differentiation claims can influence defensibility and competitive-risk assessment.
+    human_action: Request a defined comparison set and technical evidence for the claimed differentiation.
+    categories: [technology, product]
+
+  - id: contradictory_traction_figures
+    severity: high
+    title: Conflicting traction figures
+    explanation: Comparable customer or user figures differ for the same reporting period and scope.
+    why_it_matters: Conflicting traction metrics can change the interpretation of adoption and growth.
+    human_action: Ask the company to reconcile the figures and confirm metric definitions and reporting dates.
+    categories: [traction]
+
+  - id: important_claim_insufficient_evidence
+    severity: high
+    title: Important claim has insufficient evidence
+    explanation: A material claim is unverifiable or lacks a cited stored finding; this is a coverage limitation, not proof of falsity.
+    why_it_matters: An evidence gap limits the conclusions an analyst can draw about a material claim.
+    human_action: Request relevant primary documentation or additional independent evidence.
+    categories: [financial, financials, traction, market, market_size, technology, team]
+
+  - id: repeated_reliance_on_one_source
+    severity: medium
+    title: Multiple claims rely on one underlying source
+    explanation: Several claims cite the same stored source record and therefore do not have independent evidentiary support.
+    why_it_matters: Repeated citations to one source can make apparent evidence coverage look broader than it is.
+    human_action: Seek independent sources for the related claims and verify that the source addresses each claim directly.
+    minimum_claim_count: 3
+
+  - id: contradictory_financial_figures
+    severity: high
+    title: Conflicting financial figures
+    explanation: Comparable financial figures differ for the same reporting period and scope.
+    why_it_matters: Conflicting financial figures can materially affect the interpretation of business performance.
+    human_action: Ask the company to reconcile the figures and confirm metric definitions and reporting dates.
+
+  - id: contradictory_market_size_figures
+    severity: medium
+    title: Conflicting market-size figures
+    explanation: Comparable market-size figures differ for the same market definition, period, and scope.
+    why_it_matters: Conflicting estimates can materially change the interpretation of market opportunity.
+    human_action: Ask the company to reconcile the market definition, source data, period, and calculation.
+
+  - id: inconsistent_milestone_dates
+    severity: medium
+    title: Conflicting dates for the same milestone
+    explanation: Claims associate the same milestone with different dates.
+    why_it_matters: Milestone dates affect the interpretation of execution progress and historical performance.
+    human_action: Confirm the milestone definition, completion date, and whether either date is a forecast.
+
+  - id: stored_research_conflict
+    severity: high
+    title: Stored research conflicts with a claim
+    explanation: The Verification Analyst marked the claim contradicted or requiring human review based on stored evidence.
+    why_it_matters: The claim's evidence may materially affect due-diligence assessment.
+    human_action: Review the cited claim and source excerpts, confirm scope, and document the analyst's conclusion.
+
+  - id: research_coverage_limitation
+    severity: low
+    title: Evidence coverage is insufficient for a conclusion
+    explanation: A bounded check or stage failure limited analysis; no contradiction is inferred.
+    why_it_matters: Coverage limitations reduce what can be concluded from stored evidence.
+    human_action: Request relevant documentation or complete the missing analysis before drawing a conclusion.

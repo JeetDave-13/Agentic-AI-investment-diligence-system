@@ -263,7 +263,10 @@ async def get_consistency(
             ConsistencyFinding.model_validate(
                 {
                     "finding_id": record.finding_id,
+                    "rule_id": record.rule_id,
+                    "is_red_flag": record.is_red_flag,
                     "kind": record.kind,
+                    "assessment_status": record.assessment_status,
                     "category": record.category,
                     "severity": record.severity,
                     "title": record.title,
@@ -271,6 +274,9 @@ async def get_consistency(
                     "related_claim_ids": record.related_claim_ids,
                     "related_verification_result_ids": record.related_verification_result_ids,
                     "supporting_finding_ids": record.supporting_finding_ids,
+                    "evidence_ids": record.evidence_ids,
+                    "slide_numbers": record.slide_numbers,
+                    "quoted_text": record.quoted_text,
                     "evidence_references": record.evidence_references,
                     "why_it_matters": record.why_it_matters,
                     "confidence": record.confidence,
@@ -295,7 +301,7 @@ async def get_red_flags(
         analysis_id=analysis_id,
         run=response.run,
         red_flags=[
-            finding for finding in response.findings if finding.kind == "inconsistency"
+            finding for finding in response.findings if finding.is_red_flag
         ],
     )
 

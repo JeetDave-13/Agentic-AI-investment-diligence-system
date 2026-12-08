@@ -27,11 +27,18 @@ from app.graph.events import (
     create_progress_event,
 )
 from app.schemas.consistency import (
+    ConsistencyAssessment,
     ConsistencyEvidenceReference,
     ConsistencyFinding,
     ConsistencyRunStatus,
     ConsistencyRunSummary,
     MetricRelationship,
+)
+from app.services.red_flag_rules import (
+    assessment_for_rule,
+    build_rule_finding,
+    evaluate_claim_rules,
+    red_flag_rule,
 )
 from app.schemas.verification import VerificationSummary
 from app.services.model_router import ModelRouter
@@ -224,6 +231,20 @@ class ConsistencyCoordinator:
                     sources_by_finding,
                 )
             )
+            rule_matches = evaluate_claim_rules(
+                claims,
+                tasks,
+                findings_by_claim,
+                sources_by_finding,
+                verification_by_claim,
+            )
+            for match in rule_matches:
+                issues.append(
+                    build_rule_finding(
+                        match,
+                        assessment_status=assessment_for_rule(match.rule.id),
+                    )
+                )
 
             pairs = self._candidate_pairs(claims, tasks)
             candidate_limit = max(
@@ -352,9 +373,9 @@ class ConsistencyCoordinator:
                     async with self.session_factory.begin() as session:
                         await persist_consistency_finding(session, run, issue)
                     issue_count += 1
-                    if issue.kind == "inconsistency":
+                    if issue.is_red_flag:
                         red_flag_count += 1
-                    else:
+                    if issue.kind == "coverage_warning":
                         coverage_warning_count += 1
                 except Exception as exc:
                     failures += 1
@@ -690,33 +711,28 @@ class ConsistencyCoordinator:
                     )
                 )
             severity = "high" if result.status == "contradicted" else "medium"
+            rule = red_flag_rule("stored_research_conflict")
+            if not rule.enabled:
+                continue
             issues.append(
                 self._make_issue(
+                    rule_id=rule.id,
+                    assessment_status="possible_inconsistency",
                     kind="inconsistency",
                     category="conflicting_evidence",
-                    severity=severity,
-                    title=(
-                        "Stored research contradicts this claim"
-                        if result.status == "contradicted"
-                        else "Stored evidence requires human review"
-                    ),
+                    severity=rule.severity if result.status == "contradicted" else severity,
+                    title=rule.title,
                     description=(
-                        f"The persisted Verification Analyst result is "
-                        f"{result.status}: {result.rationale}"
+                        f"{rule.explanation} Persisted result: {result.status}. "
+                        f"{result.rationale}"
                     ),
                     claims=[claim],
                     verification_ids=[result.id],
                     finding_ids=supporting_ids,
                     evidence_references=evidence_references,
-                    why_it_matters=(
-                        "The claim's evidence may materially affect due-diligence "
-                        "assessment and should be reviewed by an analyst."
-                    ),
+                    why_it_matters=rule.why_it_matters,
                     confidence=result.confidence,
-                    recommended_action=(
-                        "Review the cited claim and stored source excerpts, confirm "
-                        "entity and reporting scope, and document the analyst's conclusion."
-                    ),
+                    recommended_action=rule.human_action,
                     identity_parts=[result.status, result.rationale],
                 )
             )
@@ -728,13 +744,21 @@ class ConsistencyCoordinator:
         second: ClaimRecord,
         comparison_reason: str,
         verification_by_claim: dict[str, VerificationResultRecord],
-    ) -> ConsistencyFinding:
+    ) -> ConsistencyFinding | None:
         group = _METRIC_GROUPS[first.category.casefold()]
         category = {
             "financial": "financial_inconsistency",
             "traction": "traction_inconsistency",
             "market": "market_size_inconsistency",
         }[group]
+        rule_id = {
+            "financial": "contradictory_financial_figures",
+            "traction": "contradictory_traction_figures",
+            "market": "contradictory_market_size_figures",
+        }[group]
+        rule = red_flag_rule(rule_id)
+        if not rule.enabled:
+            return None
         verification_results = [
             item
             for item in (
@@ -753,28 +777,23 @@ class ConsistencyCoordinator:
             for claim in (first, second)
         ]
         return self._make_issue(
+            rule_id=rule.id,
+            assessment_status="confirmed_inconsistency",
             kind="inconsistency",
             category=category,
-            severity="high" if group == "financial" else "medium",
-            title="Potentially inconsistent figures for the same metric",
+            severity=rule.severity,
+            title=rule.title,
             description=(
-                f"Claims {first.claim_id} and {second.claim_id} appear to state "
-                f"different values for the same metric and scope. {comparison_reason}"
+                f"{rule.explanation} Claims {first.claim_id} and {second.claim_id}: "
+                f"{comparison_reason}"
             ),
             claims=[first, second],
             verification_ids=[result.id for result in verification_results],
             finding_ids=[],
             evidence_references=references,
-            why_it_matters=(
-                "Different figures for the same metric and reporting scope can "
-                "change the interpretation of traction, market opportunity, or "
-                "financial performance."
-            ),
-            confidence=0.8,
-            recommended_action=(
-                "Ask the company to reconcile the figures and confirm metric "
-                "definition, source, reporting period, units, and scope."
-            ),
+            why_it_matters=rule.why_it_matters,
+            confidence=0.9,
+            recommended_action=rule.human_action,
             identity_parts=[first.claim_text, second.claim_text],
         )
 
@@ -783,7 +802,7 @@ class ConsistencyCoordinator:
         first: ClaimRecord,
         second: ClaimRecord,
         verification_by_claim: dict[str, VerificationResultRecord],
-    ) -> ConsistencyFinding:
+    ) -> ConsistencyFinding | None:
         related_results = [
             item
             for item in (
@@ -792,6 +811,9 @@ class ConsistencyCoordinator:
             )
             if item is not None
         ]
+        rule = red_flag_rule("inconsistent_milestone_dates")
+        if not rule.enabled:
+            return None
         references = [
             ConsistencyEvidenceReference(
                 kind="pitch_deck_claim",
@@ -802,12 +824,14 @@ class ConsistencyCoordinator:
             for claim in (first, second)
         ]
         return self._make_issue(
+            rule_id=rule.id,
+            assessment_status="confirmed_inconsistency",
             kind="inconsistency",
             category="timeline_inconsistency",
-            severity="medium",
-            title="Conflicting dates for the same milestone",
+            severity=rule.severity,
+            title=rule.title,
             description=(
-                f"Claims {first.claim_id} and {second.claim_id} associate the same "
+                f"{rule.explanation} Claims {first.claim_id} and {second.claim_id} associate the same "
                 f"milestone with different dates: {', '.join(_date_tokens(first.claim_text))} "
                 f"versus {', '.join(_date_tokens(second.claim_text))}."
             ),
@@ -815,15 +839,9 @@ class ConsistencyCoordinator:
             verification_ids=[result.id for result in related_results],
             finding_ids=[],
             evidence_references=references,
-            why_it_matters=(
-                "A milestone date can affect the interpretation of execution "
-                "progress, historical performance, or forward-looking plans."
-            ),
-            confidence=0.75,
-            recommended_action=(
-                "Confirm the milestone definition, actual completion date, and "
-                "whether either claim refers to a planned rather than completed event."
-            ),
+            why_it_matters=rule.why_it_matters,
+            confidence=0.85,
+            recommended_action=rule.human_action,
             identity_parts=[first.claim_text, second.claim_text],
         )
 
@@ -837,6 +855,7 @@ class ConsistencyCoordinator:
     ) -> ConsistencyFinding:
         if not claims:
             raise ValueError("Coverage warnings require at least one stored claim.")
+        rule = red_flag_rule("research_coverage_limitation")
         references = [
             ConsistencyEvidenceReference(
                 kind="pitch_deck_claim",
@@ -847,30 +866,30 @@ class ConsistencyCoordinator:
             for claim in claims
         ]
         return self._make_issue(
+            rule_id=rule.id,
+            assessment_status="coverage_warning",
+            is_red_flag=False,
             kind="coverage_warning",
             category=category,
-            severity="low",
-            title="Evidence coverage is insufficient for a conclusion",
-            description=description,
+            severity=rule.severity,
+            title=rule.title,
+            description=f"{rule.explanation} {description}",
             claims=claims,
             verification_ids=[result.id] if result is not None else [],
             finding_ids=[],
             evidence_references=references,
-            why_it_matters=(
-                "An evidence gap limits what can be concluded; it does not establish "
-                "that the associated claim is incorrect."
-            ),
+            why_it_matters=rule.why_it_matters,
             confidence=0.9,
-            recommended_action=(
-                "Request relevant supporting documentation or additional research "
-                "before drawing a conclusion."
-            ),
+            recommended_action=rule.human_action,
             identity_parts=[description],
         )
 
     @staticmethod
     def _make_issue(
         *,
+        rule_id: str,
+        assessment_status: ConsistencyAssessment,
+        is_red_flag: bool = True,
         kind: str,
         category: str,
         severity: str,
@@ -889,6 +908,7 @@ class ConsistencyCoordinator:
         identity = json.dumps(
             [
                 kind,
+                rule_id,
                 category,
                 claim_ids,
                 sorted(finding_ids),
@@ -898,9 +918,19 @@ class ConsistencyCoordinator:
             separators=(",", ":"),
         )
         stable_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        evidence_ids = sorted(
+            {
+                reference.finding_id
+                for reference in evidence_references
+                if reference.finding_id is not None
+            }
+        )
         return ConsistencyFinding(
             finding_id=stable_id,
+            rule_id=rule_id,
+            is_red_flag=is_red_flag,
             kind=kind,
+            assessment_status=assessment_status,
             category=category,
             severity=severity,
             title=title,
@@ -908,6 +938,15 @@ class ConsistencyCoordinator:
             related_claim_ids=claim_ids,
             related_verification_result_ids=sorted(set(verification_ids)),
             supporting_finding_ids=sorted(set(finding_ids)),
+            evidence_ids=evidence_ids,
+            slide_numbers=sorted(
+                {
+                    claim.slide_number
+                    for claim in claims
+                    if claim.slide_number is not None
+                }
+            ),
+            quoted_text=sorted({claim.exact_quote for claim in claims}),
             evidence_references=evidence_references,
             why_it_matters=why_it_matters,
             confidence=confidence,

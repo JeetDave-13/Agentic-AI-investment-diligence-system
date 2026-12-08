@@ -218,6 +218,16 @@ def _ensure_integration_columns(sync_connection: Connection) -> None:
             "agent": "VARCHAR(32)",
             "claim_id": "VARCHAR(100)",
         },
+        "consistency_findings": {
+            "rule_id": "VARCHAR(80) NOT NULL DEFAULT 'legacy_consistency'",
+            "is_red_flag": "BOOLEAN NOT NULL DEFAULT 0",
+            "assessment_status": (
+                "VARCHAR(32) NOT NULL DEFAULT 'possible_inconsistency'"
+            ),
+            "evidence_ids": "JSON NOT NULL DEFAULT '[]'",
+            "slide_numbers": "JSON NOT NULL DEFAULT '[]'",
+            "quoted_text": "JSON NOT NULL DEFAULT '[]'",
+        },
     }
     inspector = inspect(sync_connection)
     for table_name, columns in additions.items():

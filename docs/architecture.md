@@ -87,6 +87,17 @@ same analysis. Reruns replace the previous run's findings; successful checks
 are persisted independently so one failed comparison does not erase other
 results.
 
+`backend/app/tools/red_flags.yaml` is the readable rule registry. It defines
+rule IDs, enablement, severity, explanations, why the issue matters, human
+review actions and the repeated-source threshold. Deterministic matching
+predicates live in `backend/app/services/red_flag_rules.py`; the registry is
+loaded and validated on first use, then cached for the process lifetime. A
+consistency output distinguishes
+`confirmed_inconsistency` (compatible deterministic numeric or milestone
+mismatch), `possible_inconsistency` (requires analyst review), and
+`coverage_warning` (insufficient evidence, not proof of falsity). Each red flag
+returns its slide numbers, quoted deck text, claim IDs and evidence IDs.
+
 An inconsistent figure or a persisted `contradicted`/`needs_review` verification
 can create a red flag. An `unverifiable` material claim or an unresolved
 semantic comparison can instead create a low-severity coverage warning.

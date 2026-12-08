@@ -544,10 +544,23 @@ def test_upload_runs_real_research_pipeline_and_persists_grounded_evidence(
     assert consistency_response.status_code == 200
     consistency_body = consistency_response.json()
     assert consistency_body["run"]["status"] == "completed"
-    assert consistency_body["run"]["coverage_warning_count"] == 1
-    assert consistency_body["findings"][0]["kind"] == "coverage_warning"
+    assert consistency_body["run"]["coverage_warning_count"] >= 1
+    finding_rule_ids = {
+        item["rule_id"] for item in consistency_body["findings"]
+    }
+    assert {
+        "unsourced_market_size",
+        "market_number_without_methodology",
+        "important_claim_insufficient_evidence",
+    } <= finding_rule_ids
     assert red_flags_response.status_code == 200
-    assert red_flags_response.json()["red_flags"] == []
+    assert {
+        item["rule_id"] for item in red_flags_response.json()["red_flags"]
+    } >= {
+        "unsourced_market_size",
+        "market_number_without_methodology",
+        "important_claim_insufficient_evidence",
+    }
 
     async def read_consistency_records():
         async with session_factory() as session:
@@ -568,7 +581,8 @@ def test_upload_runs_real_research_pipeline_and_persists_grounded_evidence(
     consistency_run, consistency_findings = asyncio.run(read_consistency_records())
     assert consistency_run is not None
     assert consistency_run.status == "completed"
-    assert len(consistency_findings) == 1
+    assert len(consistency_findings) == consistency_run.summary["total_findings"]
+    assert len(consistency_findings) == len(consistency_body["findings"])
     assert findings_response.status_code == 200
     assert findings_response.json()[0]["finding_id"] == finding.finding_id
     assert evidence_response.status_code == 200

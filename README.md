@@ -44,6 +44,8 @@ Numeric comparison uses `Decimal` normalization and configured tolerances. Same-
 
 Consistency Detection runs after verification and uses only persisted claims, findings, and verification results. It applies the existing numeric normalization rules, checks reporting period, currency, unit, metric, and scope before comparing figures, and uses the existing model router only to classify ambiguous metric or milestone relationships. Red flags and coverage warnings cite stored deck claims or research findings. Missing evidence is reported as a coverage limitation, never as proof that a claim is false. These findings support human review and do not label claims fraudulent or make investment decisions.
 
+Red-flag definitions are listed in `backend/app/tools/red_flags.yaml`. Rule activation, severity, explanation, review guidance, and source-count thresholds are configurable there; matching predicates remain deterministic Python in `backend/app/services/red_flag_rules.py`. Each output includes the rule ID, severity, assessment status, slide numbers, quoted deck text, claim IDs, and validated evidence IDs.
+
 ## Backend Technology Stack
 
 The implemented backend currently uses:

@@ -30,6 +30,7 @@ from app.schemas.consistency import (
     MetricRelationship,
 )
 from app.schemas.verification import VerificationSummary
+from app.services import consistency_runner
 from app.services.consistency_persistence import persist_consistency_finding
 from app.services.consistency_runner import ConsistencyCoordinator
 
@@ -312,13 +313,18 @@ def test_conflicting_revenue_figures_are_flagged(session_factory):
 
     findings = asyncio.run(load())
     assert summary.status == "completed"
-    assert summary.red_flag_count == 1
-    assert findings[0].category == "financial_inconsistency"
-    assert set(findings[0].related_claim_ids) == {"claim-a", "claim-b"}
-    assert len(findings[0].evidence_references) == 2
+    numeric = next(
+        finding
+        for finding in findings
+        if finding.rule_id == "contradictory_financial_figures"
+    )
+    assert numeric.assessment_status == "confirmed_inconsistency"
+    assert numeric.category == "financial_inconsistency"
+    assert set(numeric.related_claim_ids) == {"claim-a", "claim-b"}
+    assert len(numeric.evidence_references) == 2
     assert all(
         reference["kind"] == "pitch_deck_claim"
-        for reference in findings[0].evidence_references
+        for reference in numeric.evidence_references
     )
 
 
@@ -333,7 +339,104 @@ def test_conflicting_customer_counts_are_flagged(session_factory):
     summary, _events = asyncio.run(
         _coordinator(session_factory).run(analysis_id, _verification_summary(2))
     )
-    assert summary.red_flag_count == 1
+    assert summary.red_flag_count >= 1
+    async def read_traction_flag():
+        async with session_factory() as session:
+            return await session.scalar(
+                select(ConsistencyFindingRecord).where(
+                    ConsistencyFindingRecord.analysis_id == analysis_id,
+                    ConsistencyFindingRecord.rule_id
+                    == "contradictory_traction_figures",
+                )
+            )
+
+    record = asyncio.run(read_traction_flag())
+    assert record is not None
+    assert record.assessment_status == "confirmed_inconsistency"
+
+
+def test_traction_figures_for_different_periods_are_not_confirmed(
+    session_factory,
+):
+    analysis_id, _finding_id, _result_ids = _seed_analysis(
+        session_factory,
+        [
+            ("claim-a", "We served 1,000 customers in FY2024.", "traction", "customers", "FY2024"),
+            ("claim-b", "We served 1,500 customers in FY2025.", "traction", "customers", "FY2025"),
+        ],
+    )
+    asyncio.run(
+        _coordinator(session_factory).run(analysis_id, _verification_summary(2))
+    )
+
+    async def read_traction_flag():
+        async with session_factory() as session:
+            return await session.scalar(
+                select(ConsistencyFindingRecord).where(
+                    ConsistencyFindingRecord.analysis_id == analysis_id,
+                    ConsistencyFindingRecord.rule_id
+                    == "contradictory_traction_figures",
+                )
+            )
+
+    assert asyncio.run(read_traction_flag()) is None
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "specs", "router"),
+    [
+        (
+            "contradictory_financial_figures",
+            [
+                ("claim-a", "Revenue was $5 million in FY2024.", "financial", "revenue", "FY2024"),
+                ("claim-b", "Revenue was $8 million in FY2024.", "financial", "revenue", "FY2024"),
+            ],
+            SameMetricRouter(),
+        ),
+        (
+            "inconsistent_milestone_dates",
+            [
+                ("claim-a", "Northstar launched in 2024.", "traction", "milestone", None),
+                ("claim-b", "Northstar launched in 2025.", "traction", "milestone", None),
+            ],
+            SameMetricRouter(same_milestone=True),
+        ),
+    ],
+)
+def test_disabled_registry_rule_suppresses_its_finding(
+    session_factory,
+    monkeypatch,
+    rule_id,
+    specs,
+    router,
+):
+    analysis_id, _finding_id, _result_ids = _seed_analysis(session_factory, specs)
+    original_rule = consistency_runner.red_flag_rule
+
+    def disabled_rule(candidate_rule_id):
+        rule = original_rule(candidate_rule_id)
+        if candidate_rule_id == rule_id:
+            return rule.model_copy(update={"enabled": False})
+        return rule
+
+    monkeypatch.setattr(consistency_runner, "red_flag_rule", disabled_rule)
+    asyncio.run(
+        _coordinator(session_factory, router).run(
+            analysis_id,
+            _verification_summary(2),
+        )
+    )
+
+    async def read_rule_finding():
+        async with session_factory() as session:
+            return await session.scalar(
+                select(ConsistencyFindingRecord).where(
+                    ConsistencyFindingRecord.analysis_id == analysis_id,
+                    ConsistencyFindingRecord.rule_id == rule_id,
+                )
+            )
+
+    assert asyncio.run(read_rule_finding()) is None
 
 
 def test_different_dates_for_same_milestone_are_flagged(session_factory):
@@ -350,17 +453,24 @@ def test_different_dates_for_same_milestone_are_flagged(session_factory):
             SameMetricRouter(same_milestone=True),
         ).run(analysis_id, _verification_summary(2))
     )
-    assert summary.red_flag_count == 1
+    assert summary.red_flag_count >= 1
     async def load():
         async with session_factory() as session:
-            return await session.scalar(
-                select(ConsistencyFindingRecord).where(
-                    ConsistencyFindingRecord.analysis_id == analysis_id
+            return list(
+                await session.scalars(
+                    select(ConsistencyFindingRecord).where(
+                        ConsistencyFindingRecord.analysis_id == analysis_id
+                    )
                 )
             )
 
-    record = asyncio.run(load())
+    records = asyncio.run(load())
+    record = next(
+        item for item in records
+        if item.rule_id == "inconsistent_milestone_dates"
+    )
     assert record.category == "timeline_inconsistency"
+    assert record.assessment_status == "confirmed_inconsistency"
 
 
 @pytest.mark.parametrize(
@@ -387,7 +497,20 @@ def test_different_metric_or_geographic_scope_is_not_flagged(
             SameMetricRouter(**relationship),
         ).run(analysis_id, _verification_summary(2))
     )
-    assert summary.red_flag_count == 0
+    async def load():
+        async with session_factory() as session:
+            return list(
+                await session.scalars(
+                    select(ConsistencyFindingRecord).where(
+                        ConsistencyFindingRecord.analysis_id == analysis_id
+                    )
+                )
+            )
+
+    assert not any(
+        item.assessment_status == "confirmed_inconsistency"
+        for item in asyncio.run(load())
+    )
 
 
 @pytest.mark.parametrize(
@@ -415,7 +538,20 @@ def test_period_currency_and_unit_differences_are_not_flagged(
     summary, _events = asyncio.run(
         _coordinator(session_factory).run(analysis_id, _verification_summary(2))
     )
-    assert summary.red_flag_count == 0
+    async def load():
+        async with session_factory() as session:
+            return list(
+                await session.scalars(
+                    select(ConsistencyFindingRecord).where(
+                        ConsistencyFindingRecord.analysis_id == analysis_id
+                    )
+                )
+            )
+
+    assert not any(
+        item.assessment_status == "confirmed_inconsistency"
+        for item in asyncio.run(load())
+    )
 
 
 def test_missing_evidence_creates_coverage_warning_not_contradiction(session_factory):
@@ -438,10 +574,13 @@ def test_missing_evidence_creates_coverage_warning_not_contradiction(session_fac
             )
 
     findings = asyncio.run(load())
-    assert summary.coverage_warning_count == 1
-    assert summary.red_flag_count == 0
-    assert findings[0].kind == "coverage_warning"
-    assert "not evidence" in findings[0].description.lower()
+    assert summary.coverage_warning_count >= 1
+    assert any(item.kind == "coverage_warning" for item in findings)
+    assert all(
+        item.assessment_status != "confirmed_inconsistency"
+        for item in findings
+    )
+    assert all(item.kind != "inconsistency" for item in findings)
 
 
 def test_stored_verification_conflict_has_valid_finding_references(session_factory):
@@ -456,15 +595,20 @@ def test_stored_verification_conflict_has_valid_finding_references(session_facto
     )
     async def load():
         async with session_factory() as session:
-            return await session.scalar(
+            return list(await session.scalars(
                 select(ConsistencyFindingRecord).where(
                     ConsistencyFindingRecord.analysis_id == analysis_id
                 )
-            )
+            ))
 
-    record = asyncio.run(load())
-    assert summary.red_flag_count == 1
+    records = asyncio.run(load())
+    record = next(
+        item for item in records
+        if item.rule_id == "stored_research_conflict"
+    )
+    assert summary.red_flag_count >= 1
     assert record.supporting_finding_ids == [finding_id]
+    assert record.assessment_status == "possible_inconsistency"
     evidence = record.evidence_references[1]
     assert evidence["finding_id"] == finding_id
     assert evidence["source_url"] == "https://news.example.com/story"
@@ -480,15 +624,13 @@ def test_rerun_replaces_findings_without_duplicates(session_factory):
     )
     coordinator = _coordinator(session_factory)
     asyncio.run(coordinator.run(analysis_id, _verification_summary(2)))
-    first_id = asyncio.run(
-        _read_issue_id(session_factory, analysis_id)
-    )
+    first_ids = asyncio.run(_read_issue_ids(session_factory, analysis_id))
     asyncio.run(coordinator.run(analysis_id, _verification_summary(2)))
-    second_id = asyncio.run(_read_issue_id(session_factory, analysis_id))
-    assert first_id == second_id
+    second_ids = asyncio.run(_read_issue_ids(session_factory, analysis_id))
+    assert first_ids == second_ids
 
 
-async def _read_issue_id(session_factory, analysis_id):
+async def _read_issue_ids(session_factory, analysis_id):
     async with session_factory() as session:
         records = list(
             await session.scalars(
@@ -497,8 +639,8 @@ async def _read_issue_id(session_factory, analysis_id):
                 )
             )
         )
-    assert len(records) == 1
-    return records[0].finding_id
+    assert records
+    return sorted(record.finding_id for record in records)
 
 
 def test_partial_pair_failure_keeps_successful_findings(session_factory):
@@ -517,8 +659,8 @@ def test_partial_pair_failure_keeps_successful_findings(session_factory):
     )
     assert summary.status == "partial"
     assert summary.failed_checks == 1
-    assert summary.red_flag_count == 2
-    assert summary.coverage_warning_count == 1
+    assert summary.red_flag_count >= 2
+    assert summary.coverage_warning_count >= 1
 
 
 def test_consistency_and_red_flag_api_responses_and_unknown_analysis(
@@ -545,9 +687,13 @@ def test_consistency_and_red_flag_api_responses_and_unknown_analysis(
     )
     assert consistency.status_code == 200
     assert consistency.json()["run"]["status"] == "completed"
-    assert len(consistency.json()["findings"]) == 1
+    assert len(consistency.json()["findings"]) >= 1
     assert red_flags.status_code == 200
-    assert len(red_flags.json()["red_flags"]) == 1
+    assert any(
+        item["rule_id"] == "contradictory_financial_figures"
+        and item["assessment_status"] == "confirmed_inconsistency"
+        for item in red_flags.json()["red_flags"]
+    )
 
 
 def test_persistence_rejects_unknown_claim_and_finding_references(session_factory):
@@ -567,6 +713,8 @@ def test_persistence_rejects_unknown_claim_and_finding_references(session_factor
             await session.flush()
             base = ConsistencyFinding(
                 finding_id="invalid-test-id",
+                rule_id="research_coverage_limitation",
+                assessment_status="coverage_warning",
                 kind="coverage_warning",
                 category="research_coverage_limitation",
                 severity="low",
@@ -621,6 +769,8 @@ def test_persistence_requires_evidence_reference_for_each_supporting_finding(
             await session.flush()
             issue = ConsistencyFinding(
                 finding_id="missing-reference-id",
+                rule_id="stored_research_conflict",
+                assessment_status="possible_inconsistency",
                 kind="inconsistency",
                 category="conflicting_evidence",
                 severity="medium",

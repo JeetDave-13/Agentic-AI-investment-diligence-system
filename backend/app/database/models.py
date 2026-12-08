@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -354,6 +355,17 @@ class ConsistencyFindingRecord(Base):
     )
 
     finding_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    rule_id: Mapped[str] = mapped_column(
+        String(80),
+        nullable=False,
+        default="legacy_consistency",
+        server_default=text("'legacy_consistency'"),
+    )
+    is_red_flag: Mapped[bool] = mapped_column(
+        nullable=False,
+        default=False,
+        server_default=text("0"),
+    )
     run_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("consistency_runs.id", ondelete="CASCADE"),
@@ -366,6 +378,12 @@ class ConsistencyFindingRecord(Base):
     )
     claim_id: Mapped[str] = mapped_column(String(100))
     kind: Mapped[str] = mapped_column(String(24))
+    assessment_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="possible_inconsistency",
+        server_default=text("'possible_inconsistency'"),
+    )
     category: Mapped[str] = mapped_column(String(40))
     severity: Mapped[str] = mapped_column(String(16))
     title: Mapped[str] = mapped_column(String(240))
@@ -373,6 +391,24 @@ class ConsistencyFindingRecord(Base):
     related_claim_ids: Mapped[list[str]] = mapped_column(JSON)
     related_verification_result_ids: Mapped[list[str]] = mapped_column(JSON)
     supporting_finding_ids: Mapped[list[str]] = mapped_column(JSON)
+    evidence_ids: Mapped[list[str]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
+    slide_numbers: Mapped[list[int]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
+    quoted_text: Mapped[list[str]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
     evidence_references: Mapped[list[dict]] = mapped_column(JSON)
     why_it_matters: Mapped[str] = mapped_column(Text)
     confidence: Mapped[float] = mapped_column()

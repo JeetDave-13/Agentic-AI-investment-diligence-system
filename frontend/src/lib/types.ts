@@ -80,6 +80,10 @@ export type ConsistencyRunStatus =
   | 'skipped'
   | 'interrupted'
 export type ConsistencyFindingKind = 'inconsistency' | 'coverage_warning'
+export type ConsistencyAssessment =
+  | 'confirmed_inconsistency'
+  | 'possible_inconsistency'
+  | 'coverage_warning'
 export type ConsistencyCategory =
   | 'financial_inconsistency'
   | 'traction_inconsistency'
@@ -102,7 +106,10 @@ export interface ConsistencyEvidenceReference {
 
 export interface ConsistencyFinding {
   finding_id: string
+  rule_id: string
+  is_red_flag: boolean
   kind: ConsistencyFindingKind
+  assessment_status: ConsistencyAssessment
   category: ConsistencyCategory
   severity: RedFlagSeverity
   title: string
@@ -110,6 +117,9 @@ export interface ConsistencyFinding {
   related_claim_ids: string[]
   related_verification_result_ids: string[]
   supporting_finding_ids: string[]
+  evidence_ids: string[]
+  slide_numbers: number[]
+  quoted_text: string[]
   evidence_references: ConsistencyEvidenceReference[]
   why_it_matters: string
   confidence: number
